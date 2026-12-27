@@ -108,20 +108,26 @@ export const POST = post(async (v) => {
   if (op === "profile") {
     const data = fields.parse(v.data);
     const profile = Object.fromEntries(
-      ["avatar", "banner", "bio", "social", "private", "frame"].map((k) => [
-        k,
-        (data[k] || "").slice(0, 600),
-      ]),
+      [
+        "avatar",
+        "banner",
+        "bio",
+        "social",
+        "private",
+        "frame",
+        "bannerItem",
+      ].map((k) => [k, (data[k] || "").slice(0, 600)]),
     );
-    if (profile.frame)
-      check(
-        await d
-          .from("gifts")
-          .select("item")
-          .eq("member", member)
-          .eq("item", profile.frame)
-          .single(),
-      );
+    for (const selected of [profile.frame, profile.bannerItem])
+      if (selected)
+        check(
+          await d
+            .from("gifts")
+            .select("item")
+            .eq("member", member)
+            .eq("item", selected)
+            .single(),
+        );
     await d
       .from("members")
       .update({ profile: { ...profile, badge: user.profile.badge } })
@@ -130,7 +136,8 @@ export const POST = post(async (v) => {
     return;
   }
   if (op === "deleteSelf") {
-    if (owner || v.confirm !== user.username) throw Error("forbidden");
+    if ((access.length && !verified) || owner || v.confirm !== user.username)
+      throw Error("forbidden");
     const auth = await session();
     if ((await auth.auth.getUser()).data.user?.id !== member) throw Error();
     const result = await d.auth.admin.deleteUser(member);
@@ -266,21 +273,19 @@ export const POST = post(async (v) => {
             .match({ member: id, subject: member, kind: "block" }),
         ).length
       )
-        await d
-          .from("alerts")
-          .insert({
-            member: id,
-            body:
-              user.username +
-              " · " +
-              ((
-                {
-                  like: "Yorumunu beğendi",
-                  vote: "Talebine oy verdi",
-                  follow: "Seni takip etti",
-                } as Record<string, string>
-              )[kind] || "Yorumda senden bahsetti veya yanıt verdi"),
-          });
+        await d.from("alerts").insert({
+          member: id,
+          body:
+            user.username +
+            " · " +
+            ((
+              {
+                like: "Yorumunu beğendi",
+                vote: "Talebine oy verdi",
+                follow: "Seni takip etti",
+              } as Record<string, string>
+            )[kind] || "Yorumda senden bahsetti veya yanıt verdi"),
+        });
     return;
   }
   const kind = String(v.kind || "");

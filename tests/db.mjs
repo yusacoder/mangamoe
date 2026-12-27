@@ -68,5 +68,15 @@ test("Fresh database / emulated Supabase schemas", async (t) => {
         expect,
       );
   });
+  await t.test("Scheduled releases and idempotent alerts", async () => {
+    await db.exec(
+      "insert into shelf(member,book,status) select id,'one','Okuyorum' from members;update items set publish_at=now(),data=jsonb_build_object('title','Kısa öykü');update chapters set publish_at=now()+interval '1 hour';select notify_chapters()",
+    );
+    assert.equal((await db.query("select * from alerts")).rows.length, 0);
+    await db.exec(
+      "update chapters set publish_at=now();select notify_chapters();select notify_chapters()",
+    );
+    assert.equal((await db.query("select * from alerts")).rows.length, 1);
+  });
   await db.close();
 });

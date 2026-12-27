@@ -16,10 +16,12 @@ export async function validate(buf: Buffer) {
     !height
   )
     throw Error("format");
-  const clean = await image
-    .autoOrient()
-    .webp({ quality: 91 })
-    .toBuffer({ resolveWithObject: true });
+  const oriented = image.autoOrient();
+  const clean = await (
+    Math.max(width, height) > 16383
+      ? oriented.png()
+      : oriented.webp({ quality: 91 })
+  ).toBuffer({ resolveWithObject: true });
   if (clean.data.length > maxBytes) throw Error("size");
   return {
     ...clean,

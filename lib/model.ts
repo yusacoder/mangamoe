@@ -166,3 +166,12 @@ export function canPublish(state: string, date: string) {
       ? new Date(date).toISOString()
       : null;
 }
+
+export function localDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf())
+    ? ""
+    : new Date(date.valueOf() - date.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+}

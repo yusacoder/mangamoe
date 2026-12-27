@@ -36,7 +36,7 @@ export const POST = post(async (v) => {
       ? Buffer.from(await check(await incoming.download(path)).arrayBuffer())
       : await remote(str.parse(v.url));
     const { data, info, hash } = await validate(bytes);
-    const target = hash + ".webp";
+    const target = hash + (info.format === "png" ? ".png" : ".webp");
     const old = await d
       .from("media")
       .select("path")

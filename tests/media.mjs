@@ -22,3 +22,30 @@ test("Reject malformed and unapproved sources", async () => {
   );
   await assert.rejects(remote("https://example.org/not-allowed"));
 });
+
+import { ZipWriter, BlobWriter, TextReader } from "@zip.js/zip.js";
+import { unpack, orderFiles } from "../lib/archive.ts";
+test("Natural order and bounded ZIP extraction", async () => {
+  const writer = new ZipWriter(new BlobWriter(), { useWebWorkers: false });
+  for (const name of ["10.png", "2.png", "001.png", "note.txt"])
+    await writer.add(name, new TextReader("small"));
+  const file = new File([await writer.close()], "chapter.zip");
+  const result = await unpack(file);
+  assert.deepEqual(
+    result.sort(orderFiles).map((x) => x.name),
+    ["001.png", "2.png", "10.png"],
+  );
+  const unsafe = new ZipWriter(new BlobWriter(), { useWebWorkers: false });
+  await unsafe.add("../file.png", new TextReader("small"));
+  await assert.rejects(unpack(new File([await unsafe.close()], "chapter.zip")));
+});
+test("Long webtoon dimensions are retained", async () => {
+  const file = await sharp({
+    create: { width: 10, height: 17500, channels: 3, background: "blue" },
+  })
+    .png()
+    .toBuffer();
+  const result = await validate(file);
+  assert.equal(result.info.height, 17500);
+  assert.equal(result.info.format, "png");
+});

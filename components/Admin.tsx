@@ -1,4 +1,5 @@
 "use client";
+import { localDate } from "@/lib/model";
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -132,6 +133,7 @@ export default function Admin({
       ) => put(k, e.target.value),
     };
     const options: Record<string, string[]> = {
+      type: ["Banner", "Çerçeve"],
       state: ["Taslak", "Zamanlı", "Yayında"],
       category: [...categories, ...split(s.settings.categories)],
       ...Object.fromEntries(
@@ -211,6 +213,10 @@ export default function Admin({
         )}
         {tab === "bolum" && (
           <Uploader
+            remove={async (id) => {
+              if (confirm("Bu bölüm kalıcı olarak silinsin mi?"))
+                await run("removeChapter", { id });
+            }}
             items={(rows.items ? all : s.items).filter(
               (x) => x.kind === "manga",
             )}
@@ -263,7 +269,10 @@ export default function Admin({
                   className="chip"
                   key={x.id}
                   onClick={() => {
-                    set(x.data);
+                    set({
+                      ...x.data,
+                      date: x.data.date ? localDate(x.data.date) : "",
+                    });
                     key(x.id);
                   }}
                 >

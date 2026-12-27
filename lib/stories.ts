@@ -113,12 +113,10 @@ export function localState(): State {
 }
 export function storyPages(id: string) {
   const i = stories.findIndex((x) => x[0] === id);
-  return stories[i]
-    .slice(4)
-    .map((text, j) => ({
-      text,
-      src: j ? "/strip-" + i + "-" + j + ".webp" : "/cover-" + i + ".webp",
-      width: 414,
-      height: j ? 210 : 623,
-    }));
+  return stories[i].slice(4).map((text, j) => ({
+    text,
+    src: j ? "/strip-" + i + "-" + j + ".webp" : "/cover-" + i + ".webp",
+    width: 414,
+    height: j ? 210 : 623,
+  }));
 }

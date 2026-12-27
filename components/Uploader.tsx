@@ -3,7 +3,8 @@ import { useRef, useState } from "react";
 import { send, save, local } from "@/lib/client";
 import { type Fields, type Item, art } from "@/lib/model";
 import { Upload } from "tus-js-client";
-import { ZipReader, BlobReader } from "@zip.js/zip.js";
+import { ext, max, unpack, orderFiles } from "@/lib/archive";
+import { localDate } from "@/lib/model";
 type FileRow = {
   name: string;
   src: string;
@@ -14,54 +15,6 @@ type FileRow = {
   error?: boolean;
   pct: number;
 };
-const ext = /\.(jpe?g|webp|png|avif)$/i,
-  max = 33554432;
-async function unpack(file: File) {
-  if (!/\.zip$/i.test(file.name)) return [file];
-  if (file.size > 300 * 1024 ** 2) throw Error();
-  const zip = new ZipReader(new BlobReader(file), { useWebWorkers: false });
-  const files: File[] = [];
-  let total = 0;
-  try {
-    for (const e of await zip.getEntries()) {
-      if (e.directory || !ext.test(e.filename)) continue;
-      total += e.uncompressedSize;
-      if (
-        files.length >= 500 ||
-        e.encrypted ||
-        e.uncompressedSize > max ||
-        total > 300 * 1024 ** 2 ||
-        e.uncompressedSize > 100 * Math.max(1, e.compressedSize) ||
-        /(^\/|\\|\.\.)/.test(e.filename)
-      )
-        throw Error();
-      const parts: BlobPart[] = [];
-      let count = 0;
-      await e.getData(
-        new WritableStream<Uint8Array>({
-          write(b) {
-            count += b.length;
-            if (count > e.uncompressedSize || count > max) throw Error();
-            parts.push(new Uint8Array(b));
-          },
-        }),
-        { checkSignature: true },
-      );
-      const name = e.filename.split("/").at(-1)!;
-      files.push(
-        new File(parts, name, {
-          type:
-            "image/" +
-            name.split(".").at(-1)!.toLowerCase().replace("jpg", "jpeg"),
-          lastModified: file.lastModified,
-        }),
-      );
-    }
-    return files;
-  } finally {
-    await zip.close();
-  }
-}
 async function upload(file: File, onProgress: (n: number) => void) {
   const key = "tus:" + file.name + file.lastModified + file.size;
   let token = local<{
@@ -112,10 +65,12 @@ type Row = Record<string, unknown>;
 export default function Uploader({
   items,
   rows,
+  remove,
   commit,
 }: {
   items: Item[];
   rows: Record<string, Row[]>;
+  remove: (id: string) => Promise<void>;
   commit: (v: Fields, files: string[]) => Promise<void>;
 }) {
   const [list, set] = useState<FileRow[]>([]),
@@ -134,7 +89,19 @@ export default function Uploader({
     warn("");
     try {
       const group: File[] = [];
-      for (const f of files) group.push(...(await unpack(f)));
+      if (
+        files.length > 500 ||
+        files.reduce((total, f) => total + f.size, 0) > 600 * 1024 ** 2
+      )
+        throw Error();
+      for (const f of files) {
+        group.push(...(await unpack(f)));
+        if (
+          group.length > 500 ||
+          group.reduce((t, x) => t + x.size, 0) > 600 * 1024 ** 2
+        )
+          throw Error();
+      }
       if (
         !group.length ||
         list.length + group.length > 500 ||
@@ -145,15 +112,13 @@ export default function Uploader({
       next.splice(
         at,
         replace ? 1 : 0,
-        ...group
-          .sort((a, b) => a.name.localeCompare(b.name, "tr", { numeric: true }))
-          .map((file) => ({
-            file,
-            name: file.name,
-            src: URL.createObjectURL(file),
-            bytes: file.size,
-            pct: 0,
-          })),
+        ...group.sort(orderFiles).map((file) => ({
+          file,
+          name: file.name,
+          src: URL.createObjectURL(file),
+          bytes: file.size,
+          pct: 0,
+        })),
       );
       set(next);
     } catch {
@@ -219,7 +184,12 @@ export default function Uploader({
                   title: String(c.title),
                   num: String(c.num),
                   volume: String(c.volume),
-                  state: "Taslak",
+                  date: c.publish_at ? localDate(String(c.publish_at)) : "",
+                  state: !c.publish_at
+                    ? "Taslak"
+                    : new Date(String(c.publish_at)).getTime() > Date.now()
+                      ? "Zamanlı"
+                      : "Yayında",
                 });
               } catch {
                 warn("Bölüm yüklenemedi.");
@@ -230,6 +200,23 @@ export default function Uploader({
           </button>
         ))}
       </div>
+      {rows.chapters
+        ?.filter(
+          (c) =>
+            c.book === data.book &&
+            data.num &&
+            Number(c.num) === Number(data.num),
+        )
+        .map((c) => (
+          <button
+            type="button"
+            key={String(c.id)}
+            className="chip"
+            onClick={() => remove(String(c.id))}
+          >
+            Seçili bölümü sil
+          </button>
+        ))}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -239,7 +226,13 @@ export default function Uploader({
             ) ||
             confirm("Aynı numaralı bölümün sayfaları değiştirilsin mi?")
           )
-            commit(data, paths);
+            commit(
+              {
+                ...data,
+                date: data.date ? new Date(data.date).toISOString() : "",
+              },
+              paths,
+            );
         }}
       >
         <select required {...control("book")}>
@@ -342,6 +335,17 @@ export default function Uploader({
             <small style={{ overflowWrap: "anywhere" }}>
               {i + 1}. {x.name} · {x.error ? "Başarısız" : x.pct + "%"}
             </small>
+            <button
+              type="button"
+              disabled={i === 0}
+              onClick={() => {
+                const next = [...list];
+                next.splice(i - 1, 0, next.splice(i, 1)[0]);
+                set(next);
+              }}
+            >
+              ↑
+            </button>
             <label>
               Değiştir
               <input

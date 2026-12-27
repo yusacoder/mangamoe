@@ -177,7 +177,15 @@ export default function Account({
   return (
     <>
       <div className="panel profile">
-        {p.banner && <img className="backdrop" src={art(p.banner)} alt="" />}
+        {(p.banner || p.bannerItem) && (
+          <img
+            className="backdrop"
+            src={art(
+              store.find((x) => x.id === p.bannerItem)?.data.cover || p.banner,
+            )}
+            alt=""
+          />
+        )}
         <div className="portrait">
           {p.avatar && <img src={art(p.avatar)} alt="" />}
           {frame && (
@@ -275,11 +283,32 @@ export default function Account({
                 </label>
               ))}
               <label>
+                Mağaza bannerı
+                <select name="bannerItem" defaultValue={p.bannerItem}>
+                  <option value="">Kendi bannerım</option>
+                  {store
+                    .filter(
+                      (x) =>
+                        x.data.type === "Banner" &&
+                        split(p.owned).includes(x.id),
+                    )
+                    .map((x) => (
+                      <option value={x.id} key={x.id}>
+                        {x.data.title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
                 Çerçeve
                 <select name="frame" defaultValue={p.frame}>
                   <option value="">Yok</option>
                   {store
-                    .filter((x) => split(p.owned).includes(x.id))
+                    .filter(
+                      (x) =>
+                        x.data.type !== "Banner" &&
+                        split(p.owned).includes(x.id),
+                    )
                     .map((x) => (
                       <option key={x.id} value={x.id}>
                         {x.data.title}

@@ -180,7 +180,18 @@ export async function loadState(
       .lte("publish_at", new Date().toISOString())
       .order("num"),
     d.from("metrics").select("*"),
-    d.from("members").select("id,username,role,profile").eq("banned", false),
+    [
+      "profil",
+      "ekip",
+      "liderler",
+      "manga",
+      "oku",
+      "haberler",
+      "talepler",
+      "yonetim",
+    ].includes(page)
+      ? d.from("members").select("id,username,role,profile").eq("banned", false)
+      : Promise.resolve({ data: [], error: null }),
   ]);
   const books = new Set(items.map((i) => i.id)),
     trend: State["trend"] = {};
@@ -236,7 +247,9 @@ export async function loadState(
         .eq("member", me)
         .order("created_at", { ascending: false })
         .limit(80),
-      d.from("mal").select("list").eq("member", me).maybeSingle(),
+      page === "profil" && !id
+        ? d.from("mal").select("list").eq("member", me).maybeSingle()
+        : Promise.resolve({ data: null }),
       d.from("gifts").select("item").eq("member", me),
     ]);
     s.progress = check(progress).map((x) => x.data);

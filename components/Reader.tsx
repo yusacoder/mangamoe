@@ -95,7 +95,11 @@ export default function Reader({
             keepalive: true,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ op: "progress", data: p }),
-          }).catch(() => msg("Konum bu cihaza kaydedildi."));
+          })
+            .then((r) => {
+              if (!r.ok) msg("Konum bu cihaza kaydedildi.");
+            })
+            .catch(() => msg("Konum bu cihaza kaydedildi."));
       }
     },
     [cid, s.user, msg],
@@ -130,7 +134,10 @@ export default function Reader({
     config((o) => ({ ...o, ...local("reader:" + book.data.format, {}) }));
     setReady(true);
     if (s.online) send("view", { id: book.id }).catch(() => {});
-    return () => clearTimeout(timer.current);
+    return () => {
+      clearTimeout(timer.current);
+      clearTimeout(tapTimer.current);
+    };
   }, [s, cid, book, last]);
   useEffect(() => {
     if (!ready) return;

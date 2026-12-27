@@ -18,7 +18,10 @@ export const pageStorage: PageStorage = {
     check(
       await db()
         .storage.from("moe-pages")
-        .upload(path, data, { contentType: "image/webp", upsert: true }),
+        .upload(path, data, {
+          contentType: path.endsWith(".png") ? "image/png" : "image/webp",
+          upsert: true,
+        }),
     );
   },
 };

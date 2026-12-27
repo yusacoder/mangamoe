@@ -644,12 +644,22 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                         <BookOpen />
                         {progress(item) ? "Devam Et" : "İlk Bölümü Oku"}
                       </Link>
-                      <Link
-                        className="btn ghost"
-                        href={read(id, chapters.at(-1)!.id)}
-                      >
-                        Son Bölüm
-                      </Link>
+                      {progress(item) && chapters.length > 1 && (
+                        <Link
+                          className="btn ghost"
+                          href={read(id, chapters[0].id)}
+                        >
+                          İlk Bölüm
+                        </Link>
+                      )}
+                      {chapters.length > 1 && (
+                        <Link
+                          className="btn ghost"
+                          href={read(id, chapters.at(-1)!.id)}
+                        >
+                          Son Bölüm
+                        </Link>
+                      )}
                     </>
                   )}
                   <select
@@ -667,6 +677,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                   {share}
                   {me && (
                     <select
+                      defaultValue=""
                       aria-label="Puan"
                       onChange={(e) =>
                         send("stars", { id, stars: +e.target.value })
@@ -898,10 +909,10 @@ function Hero({
           <Link href={link(x)}>{d.title}</Link>
         </h1>
         <div className="facts">
-          {d.score && (
+          {(x.stars || d.score) && (
             <b>
               <Star size={16} />
-              {d.score}
+              {x.stars || d.score}
             </b>
           )}
           <span>

@@ -83,6 +83,17 @@ try {
       await p.locator(".options select").first().selectOption(v);
     await p.locator(".options .head button").click();
     await p.waitForTimeout(250);
+    await p.locator(".canvas").evaluate((el) => {
+      el.scrollTop = 250;
+    });
+    await p.waitForTimeout(550);
+    await p.reload({ waitUntil: "networkidle" });
+    assert.ok(
+      Math.abs(
+        (await p.locator(".canvas").evaluate((el) => el.scrollTop)) - 250,
+      ) < 12,
+      "scroll position",
+    );
     await p.close();
     console.log(width, "OK");
   }

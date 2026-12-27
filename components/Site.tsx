@@ -26,6 +26,10 @@ import {
   Layers3,
   Bookmark,
   ArrowUpRight,
+  Pause,
+  Play,
+  Newspaper,
+  MessageSquarePlus,
 } from "lucide-react";
 import {
   type State,
@@ -230,6 +234,9 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                     decoding="async"
                   />
                   {mode === "latest" && c && <b>Bölüm {c.num}</b>}
+                  {!page && mode !== "latest" && mode !== "news" && x.data.status && (
+                    <b className="card-status">{x.data.status}</b>
+                  )}
                   {x.data.score && (
                     <small>
                       <Star size={13} />
@@ -237,7 +244,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                     </small>
                   )}
                 </div>
-                <h3>{x.data.title}</h3>
+                <h3 title={x.data.title}>{x.data.title}</h3>
                 <span>
                   {mode === "resume" && p
                     ? "Sayfa " + (p.page + 1)
@@ -366,7 +373,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   };
   return (
     <>
-      <header>
+      <header className={page ? undefined : "moe-home-header"}>
         <div className="bar">
           {logo}
           <nav>
@@ -491,10 +498,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                   resume={(x) => !!progress(x)}
                 />
               ) : (
-                <div className="wrap" key={0}>
-                  <h1>Manga Moe</h1>
-                  <p>İlk seriler burada yayımlanacak.</p>
-                </div>
+                <EmptyHero key={0} logoUrl={art(cfg.logo || "/moe-logo.svg")} />
               )
             ) : !s.online && [6, 8].includes(i) && home.includes(2) ? null : (
               row(
@@ -517,6 +521,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
               )
             ),
           )}
+        {!page && <HomeDiscover empty={!books.length} online={s.online} />}
         {page && page !== "manga" && page !== "oku" && !id && (
           <h1>{routes[page]}</h1>
         )}
@@ -832,6 +837,56 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     </>
   );
 }
+function EmptyHero({ logoUrl }: { logoUrl: string }) {
+  return (
+    <section className="hero moe-empty-hero" aria-label="Manga Moe">
+      <div className="moe-empty-art" aria-hidden="true">
+        <div className="moe-panel-art moe-panel-art-one" />
+        <div className="moe-panel-art moe-panel-art-two" />
+        <div className="moe-panel-art moe-panel-art-three" />
+        <div className="moe-art-mark"><BookOpen strokeWidth={1} /></div>
+      </div>
+      <div className="copy moe-empty-copy">
+        <img className="moe-hero-brand" src={logoUrl} alt="MOE" />
+        <div className="eyebrow"><i /> MANGA · MANHWA · MANHUA</div>
+        <h1>Hikâyenin<br />bir sonraki sayfası<span className="moe-accent">.</span></h1>
+        <p>Manga Moe&apos;da yeni dünyaları keşfet, okuma listeni oluştur ve sevdiğin serileri takip et.</p>
+        <div className="moe-empty-notice"><span /> Katalog hazırlanıyor. Henüz yayımlanmış seri yok.</div>
+        <div className="row">
+          <Link className="btn" href="/mangalar"><BookOpen /> Mangaları keşfet</Link>
+          <Link className="btn ghost" href="/talepler"><MessageSquarePlus /> Çeviri talepleri</Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function HomeDiscover({ empty, online }: { empty: boolean; online: boolean }) {
+  const links = [
+    [BookOpen, "Kütüphanem", "Okuma listeni bir arada tut.", "/kutuphanem"],
+    [MessageSquarePlus, "Çeviri talepleri", online ? "Okumak istediğin seriler için öneride bulun." : "Mevcut talepleri keşfet.", "/talepler"],
+    [Newspaper, "Haberler", "Manga dünyasındaki gelişmeleri takip et.", "/haberler"],
+  ] as const;
+  return (
+    <section className="moe-home-discover" aria-label="Manga Moe'yu keşfet">
+      <div className="moe-discover-heading">
+        <span className="eyebrow"><i /> MANGA MOE</span>
+        <h2>{empty ? "Keşfedilecek daha çok şey var." : "Okumaya devam et"}</h2>
+        {empty && <p>Yayınlar başladığında manga serileri ve yeni bölümler burada yer alacak.</p>}
+      </div>
+      <div className="moe-discover-links">
+        {links.map(([Icon, title, text, href]) => (
+          <Link className="moe-discover-link" key={href} href={href}>
+            <span className="moe-discover-icon"><Icon size={22} /></span>
+            <div><h3>{title}</h3><p>{text}</p></div>
+            <ChevronRight size={18} className="moe-discover-arrow" />
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function MangaRail({
   title,
   to,
@@ -913,7 +968,8 @@ function Hero({
 }) {
   const [index, go] = useState(0),
     [pause, stop] = useState(false),
-    touch = useRef(0);
+    [manualPause, setManualPause] = useState(false),
+    touch = useRef({ x: 0, y: 0 });
   const i = index % items.length,
     x = items[i],
     d = x.data,
@@ -921,25 +977,29 @@ function Hero({
   useEffect(() => {
     if (
       pause ||
+      manualPause ||
       items.length < 2 ||
       matchMedia("(prefers-reduced-motion: reduce)").matches
     )
       return;
     const timer = setTimeout(() => go((i + 1) % items.length), 9500);
     return () => clearTimeout(timer);
-  }, [i, pause, items.length]);
+  }, [i, pause, manualPause, items.length]);
   const step = (by: number) => go((i + items.length + by) % items.length);
   return (
     <div
-      className="hero"
+      className="hero moe-featured-hero"
+      role="region"
+      aria-label="Öne çıkan mangalar"
       onMouseEnter={() => stop(true)}
       onMouseLeave={() => stop(false)}
       onFocus={() => stop(true)}
       onBlur={() => stop(false)}
-      onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
+      onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
       onTouchEnd={(e) => {
-        const dx = e.changedTouches[0].clientX - touch.current;
-        if (Math.abs(dx) > 60) step(dx > 0 ? -1 : 1);
+        const dx = e.changedTouches[0].clientX - touch.current.x;
+        const dy = e.changedTouches[0].clientY - touch.current.y;
+        if (items.length > 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) step(dx > 0 ? -1 : 1);
       }}
     >
       <div
@@ -1006,10 +1066,14 @@ function Hero({
                 key={v.id}
                 aria-label={v.data.title}
                 className={i === j ? "now" : ""}
+                aria-current={i === j ? "true" : undefined}
                 onClick={() => go(j)}
               />
             ))}
           </div>
+          <button className="moe-slider-pause" aria-label={manualPause ? "Otomatik geçişi başlat" : "Otomatik geçişi duraklat"} onClick={() => setManualPause((old) => !old)}>
+            {manualPause ? <Play size={17} /> : <Pause size={17} />}
+          </button>
           <button aria-label="Sonraki manga" onClick={() => step(1)}>
             <ChevronRight />
           </button>

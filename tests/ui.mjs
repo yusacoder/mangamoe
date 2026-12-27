@@ -41,6 +41,12 @@ try {
         "overflow " + width + " " + p.url(),
       );
     await check();
+    assert.equal(await p.locator(".moe-discover-links a").count(), 3);
+    if (width > 680) {
+      const pause = p.getByRole("button", { name: "Otomatik geçişi duraklat", exact: true });
+      await pause.click();
+      await p.getByRole("button", { name: "Otomatik geçişi başlat", exact: true }).waitFor();
+    }
     const hero = await p.locator(".hero").boundingBox();
     assert.equal(hero.x, 0, "hero left edge");
     assert.equal(hero.width, width, "hero full bleed");

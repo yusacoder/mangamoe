@@ -1,4 +1,4 @@
-import type { Item, State } from "./model";
+import type { Item, State, Panel } from "./model";
 const stories = [
   [
     "kizil-yemin",
@@ -119,4 +119,35 @@ export function storyPages(id: string) {
     width: 414,
     height: j ? 210 : 623,
   }));
+}
+
+// The original hand-written six demo fixtures are for explicit local QA only.
+// A disconnected production or Vercel preview must never auto-publish them.
+export function demosEnabled(env: Record<string, string | undefined>) {
+  return (
+    env.MOE_LOCAL_TEST_FIXTURES === "true" && !env.VERCEL && !env.VERCEL_ENV
+  );
+}
+export function offlineState(env: Record<string, string | undefined>): State {
+  if (demosEnabled(env)) return localState();
+  return {
+    items: [],
+    chapters: [],
+    settings: {},
+    access: [],
+    online: false,
+    progress: [],
+    shelf: {},
+    alerts: [],
+    people: [],
+    actions: [],
+  };
+}
+export function offlinePanels(
+  env: Record<string, string | undefined>,
+  book: string,
+  chapter: string,
+): Panel[] {
+  if (!demosEnabled(env) || chapter !== book + "-1") return [];
+  return stories.some(([id]) => id === book) ? storyPages(book) : [];
 }

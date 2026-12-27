@@ -24,6 +24,7 @@ import {
   LibraryBig,
 } from "lucide-react";
 import profileStyles from "./Profile.module.css";
+import ProfileImageEditor from "./ProfileImageEditor";
 import styles from "./Account.module.css";
 export default function Account({
   s,
@@ -41,14 +42,25 @@ export default function Account({
     [passwordVisible, setPasswordVisible] = useState(false),
     [authMessage, setAuthMessage] = useState(""),
     [profileTab, setProfileTab] = useState<
-      "overview" | "edit" | "mal" | "security"
+      | "overview"
+      | "favorites"
+      | "history"
+      | "read"
+      | "planned"
+      | "completed"
+      | "comments"
+      | "reviews"
+      | "edit"
+      | "mal"
+      | "security"
     >("overview"),
     [qr, setQr] = useState(""),
     [factor, setFactor] = useState(""),
     router = useRouter(),
     query = useSearchParams();
   const me = s.user,
-    member = id ? s.people.find((x) => x.username === id) : me;
+    member =
+      !id || me?.username === id ? me : s.people.find((x) => x.username === id);
   const store = s.items.filter((x) => x.kind === "magaza");
   const list = s.people
     .filter((p) => p.role !== "Üye")
@@ -384,6 +396,13 @@ export default function Account({
     .slice(0, 5);
   const profileTabs = [
     { id: "overview", label: "Genel bakış", icon: LayoutDashboard },
+    { id: "favorites", label: "Favoriler", icon: Heart },
+    { id: "history", label: "Okuma Geçmişi", icon: Clock3 },
+    { id: "read", label: "Okuduklarım", icon: BookOpen },
+    { id: "planned", label: "Okumayı Planladıklarım", icon: BookMarked },
+    { id: "completed", label: "Tamamladıklarım", icon: Bookmark },
+    { id: "comments", label: "Yorumlarım", icon: Users },
+    { id: "reviews", label: "Değerlendirmelerim", icon: BookMarked },
     { id: "edit", label: "Profili düzenle", icon: Edit3 },
     { id: "mal", label: "MyAnimeList", icon: Link2 },
     { id: "security", label: "Güvenlik", icon: ShieldCheck },
@@ -435,6 +454,16 @@ export default function Account({
               </span>
             </div>
             <p className={profileStyles.handle}>@{member.username}</p>
+            {member.created_at && (
+              <p className={profileStyles.handle}>
+                Katılım:{" "}
+                {new Date(member.created_at).toLocaleDateString("tr-TR", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })}
+              </p>
+            )}
             {p.bio && <p className={profileStyles.bio}>{p.bio}</p>}
             <div className={profileStyles.socialLinks}>
               {split(p.social)
@@ -530,19 +559,42 @@ export default function Account({
               </header>
               <div className={profileStyles.statsGrid}>
                 {[
-                  { label: "Manga", value: seen.length, icon: BookMarked },
-                  { label: "Bölüm", value: s.progress.length, icon: BookOpen },
                   {
-                    label: "Sayfa",
-                    value: s.progress.reduce((v, x) => v + x.seen.length, 0),
+                    label: "Okunan Manga",
+                    value: s.profileStats?.manga ?? seen.length,
+                    icon: BookMarked,
+                  },
+                  {
+                    label: "Okunan Bölüm",
+                    value: s.profileStats?.chapters ?? s.progress.length,
+                    icon: BookOpen,
+                  },
+                  {
+                    label: "Tamamlanan Seri",
+                    value:
+                      s.profileStats?.completed ??
+                      Object.values(s.shelf).filter((v) => v === "Tamamladım")
+                        .length,
                     icon: Bookmark,
                   },
                   {
-                    label: "Dakika",
-                    value: Math.floor(
-                      s.progress.reduce((v, x) => v + x.seconds, 0) / 60,
-                    ),
-                    icon: Clock3,
+                    label: "Favori Manga",
+                    value: s.profileStats?.favorites ?? favoriteBooks.length,
+                    icon: Heart,
+                  },
+                  {
+                    label: "Yorum",
+                    value:
+                      s.profileStats?.comments ??
+                      s.profileComments?.length ??
+                      0,
+                    icon: Users,
+                  },
+                  {
+                    label: "Değerlendirme",
+                    value:
+                      s.profileStats?.reviews ?? s.profileReviews?.length ?? 0,
+                    icon: BookMarked,
                   },
                 ].map(({ label, value, icon: Icon }) => (
                   <div key={label} className={profileStyles.stat}>
@@ -642,6 +694,185 @@ export default function Account({
               </section>
             </div>
           </div>
+          {["favorites", "read", "planned", "completed"].includes(
+            profileTab,
+          ) && (
+            <section className={profileStyles.contentPanel}>
+              <header className={profileStyles.sectionHeader}>
+                <h2>{profileTabs.find((x) => x.id === profileTab)?.label}</h2>
+                <Link href="/kutuphanem">
+                  Kitaplığım <ChevronRight size={17} />
+                </Link>
+              </header>
+              {(() => {
+                const rows = s.items.filter(
+                  (i) =>
+                    i.kind === "manga" &&
+                    (profileTab === "favorites"
+                      ? s.shelf[i.id] === "Favorilerim"
+                      : profileTab === "planned"
+                        ? s.shelf[i.id] === "Okuyacağım"
+                        : profileTab === "completed"
+                          ? s.shelf[i.id] === "Tamamladım"
+                          : seen.includes(i.id) ||
+                            s.shelf[i.id] === "Okuyorum" ||
+                            s.shelf[i.id] === "Tamamladım"),
+                );
+                return rows.length ? (
+                  <div className={profileStyles.bookGrid}>
+                    {rows.map((i) => (
+                      <Link key={i.id} href={link(i)}>
+                        <img src={art(i.data.cover)} alt="" loading="lazy" />
+                        <b>{i.data.title}</b>
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <div className={profileStyles.empty}>
+                    <BookOpen size={28} />
+                    <p>Bu listede henüz manga yok.</p>
+                  </div>
+                );
+              })()}
+            </section>
+          )}
+          {profileTab === "history" && (
+            <section className={profileStyles.contentPanel}>
+              <header className={profileStyles.sectionHeader}>
+                <h2>Okuma Geçmişi</h2>
+                <Link href="/gecmis">
+                  Okuma geçmişim <ChevronRight size={17} />
+                </Link>
+              </header>
+              {s.progress.length ? (
+                <div className={profileStyles.recentList}>
+                  {[...s.progress]
+                    .sort((a, b) => b.time - a.time)
+                    .map((p) => {
+                      const item = s.items.find((i) => i.id === p.id),
+                        chapter = s.chapters.find(
+                          (c) => c.id === p.chapter && c.book === p.id,
+                        );
+                      return item && chapter ? (
+                        <Link key={p.chapter} href={read(item.id, chapter.id)}>
+                          <img
+                            src={art(item.data.cover)}
+                            alt=""
+                            loading="lazy"
+                          />
+                          <div>
+                            <b>{item.data.title}</b>
+                            <span>
+                              Bölüm {chapter.num} · Sayfa {p.page + 1}
+                            </span>
+                          </div>
+                          <ChevronRight size={18} />
+                        </Link>
+                      ) : null;
+                    })}
+                </div>
+              ) : (
+                <div className={profileStyles.empty}>
+                  <Clock3 size={28} />
+                  <p>Henüz okuma geçmişin yok.</p>
+                </div>
+              )}
+            </section>
+          )}
+          {profileTab === "comments" && (
+            <section className={profileStyles.contentPanel}>
+              <header className={profileStyles.sectionHeader}>
+                <h2>Yorumlarım</h2>
+                <span>
+                  {s.profileStats?.comments ?? s.profileComments?.length ?? 0}{" "}
+                  yorum
+                </span>
+              </header>
+              {s.profileComments?.length ? (
+                <div className={profileStyles.activityList}>
+                  {s.profileComments.map((x) => {
+                    const c = s.chapters.find((c) => c.id === x.chapter),
+                      item = c && s.items.find((i) => i.id === c.book);
+                    return (
+                      <article key={x.id}>
+                        <div>
+                          {c && item ? (
+                            <Link href={read(item.id, c.id)}>
+                              {item.data.title} · Bölüm {c.num}
+                            </Link>
+                          ) : (
+                            <span>Bölüm yorumu</span>
+                          )}
+                          <small>
+                            {new Date(x.created_at).toLocaleDateString("tr-TR")}
+                          </small>
+                        </div>
+                        <p>
+                          {x.spoiler ? "[Spoiler] " : ""}
+                          {x.body}
+                        </p>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className={profileStyles.empty}>
+                  <Users size={28} />
+                  <p>Henüz yorum yapmadın.</p>
+                </div>
+              )}
+              {(s.profileStats?.comments ?? 0) > 100 && (
+                <p>En yeni 100 yorum gösteriliyor.</p>
+              )}
+            </section>
+          )}
+          {profileTab === "reviews" && (
+            <section className={profileStyles.contentPanel}>
+              <header className={profileStyles.sectionHeader}>
+                <h2>Değerlendirmelerim</h2>
+                <span>
+                  {s.profileStats?.reviews ?? s.profileReviews?.length ?? 0}{" "}
+                  değerlendirme
+                </span>
+              </header>
+              {s.profileReviews?.length ? (
+                <div className={profileStyles.activityList}>
+                  {s.profileReviews.map((x) => {
+                    const item = s.items.find((i) => i.id === x.book);
+                    return (
+                      <article key={x.id}>
+                        <div>
+                          {item ? (
+                            <Link href={link(item)}>{item.data.title}</Link>
+                          ) : (
+                            <span>Manga değerlendirmesi</span>
+                          )}
+                          <small>
+                            {new Date(
+                              x.updated_at || x.created_at,
+                            ).toLocaleDateString("tr-TR")}
+                          </small>
+                        </div>
+                        <b aria-label={x.stars + " / 5 yıldız"}>
+                          {"★".repeat(x.stars)}
+                          {"☆".repeat(5 - x.stars)}
+                        </b>
+                        {x.body && <p>{x.body}</p>}
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className={profileStyles.empty}>
+                  <BookMarked size={28} />
+                  <p>Henüz değerlendirme yapmadın.</p>
+                </div>
+              )}
+              {(s.profileStats?.reviews ?? 0) > 100 && (
+                <p>En yeni 100 değerlendirme gösteriliyor.</p>
+              )}
+            </section>
+          )}
           <div
             hidden={profileTab !== "edit"}
             className={profileStyles.tabContent}
@@ -670,10 +901,12 @@ export default function Account({
                   <h3>
                     <UserRound size={18} /> Profil bilgileri
                   </h3>
-                  <label>
-                    Fotoğraf URL
-                    <input name="avatar" defaultValue={p.avatar} />
-                  </label>
+                  <ProfileImageEditor
+                    kind="avatar"
+                    current={p.avatar}
+                    config={s.config}
+                    onSaved={done}
+                  />
                   <label>
                     Biyografi
                     <textarea name="bio" defaultValue={p.bio} />
@@ -687,10 +920,12 @@ export default function Account({
                   <h3>
                     <LibraryBig size={18} /> Görünüm
                   </h3>
-                  <label>
-                    Banner URL
-                    <input name="banner" defaultValue={p.banner} />
-                  </label>
+                  <ProfileImageEditor
+                    kind="banner"
+                    current={p.banner}
+                    config={s.config}
+                    onSaved={done}
+                  />
                   <label>
                     Mağaza bannerı
                     <select name="bannerItem" defaultValue={p.bannerItem}>

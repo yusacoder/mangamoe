@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: Props) {
     openGraph: {
       title,
       description,
-      images: [art(item?.data.cover || "/ronin.webp")],
+      images: [art(item?.data.cover || "/moe-logo.png")],
     },
     robots: {
       index:
@@ -55,7 +55,7 @@ export default async function Page({ params }: Props) {
           : 1)
   )
     notFound();
-  const s = await loadState(page, id, cid),
+  const s = await loadState(page, id),
     item = s.items.find(
       (i) =>
         i.id === id && i.kind === (page === "haberler" ? "haber" : "manga"),

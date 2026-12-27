@@ -40,6 +40,7 @@ export type Person = {
   role: string;
   profile: Fields;
   banned?: boolean;
+  created_at?: string;
 };
 export type Activity = {
   id: string;
@@ -66,6 +67,29 @@ export type State = {
   people: Person[];
   actions: Activity[];
   mal?: Fields[];
+  profileStats?: {
+    manga: number;
+    chapters: number;
+    completed: number;
+    favorites: number;
+    comments: number;
+    reviews: number;
+  };
+  profileComments?: {
+    id: string;
+    chapter: string;
+    body: string;
+    created_at: string;
+    spoiler: boolean;
+  }[];
+  profileReviews?: {
+    id: string;
+    book: string;
+    body: string | null;
+    stars: number;
+    created_at: string;
+    updated_at: string;
+  }[];
   trend?: Record<string, number[]>;
   config?: { url: string; key: string; google?: boolean };
 };
@@ -73,14 +97,17 @@ export const sections = [
   "Öne Çıkanlar",
   "Kaldığın Yerden Devam Et",
   "Son Eklenen Bölümler",
-  "Günün Popüler Mangaları",
+  "Popüler Mangalar",
   "Haftanın Trendleri",
-  "Sana Özel Öneriler",
+  "Önerilen Mangalar",
   "Yeni Eklenen Mangalar",
   "Devam Eden Seriler",
   "Tamamlanan Seriler",
   "Editörün Seçimleri",
   "Son Haberler",
+  "En Yüksek Puanlı Mangalar",
+  "Manhwa",
+  "Manhua",
 ];
 export const shelves = [
   "Okuyorum",

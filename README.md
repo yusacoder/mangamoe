@@ -4,7 +4,7 @@ Next.js App Router, TypeScript ve Supabase. Node 24 kullanılır. `npm ci`, ard�
 
 ## Veritabanı olmadan
 
-Ortam değişkenlerini boş bırakın. Altı özgün kısa çizgi öykü ve okuyucu rehberi yalnızca bağlantısız katalogda bulunur. Çizimler ve metinler yapay zekâ desteğiyle hazırlanmıştır. Üyelik ve yönetim işlemleri kapalıdır. Kitaplık, geçmiş, görünüm ve yer imleri tarayıcıya yazılır. Yerel kayıtlar hesaba aktarılmaz. Bağlantı kurulduğunda katalog yalnızca yeni projenin yayımlanmış içeriklerini gösterir.
+Bağlantı olmadan katalog boştur; örnek içerik otomatik olarak yayınlanmaz. Üyelik ve yönetim işlemleri bağlantı kurulana dek kapalıdır. Altı eski demo öykü ve rehber sadece yerel QA ortamında açıkça **MOE_LOCAL_TEST_FIXTURES=true** ayarlandığında görüntülenir (Vercel dahil hiçbir barındırılmış ortama bu ayarı eklemeyin). Demo görselleri/metinleri yapay zekâ desteğiyle hazırlanmış test verileridir. Yerel okuma kayıtları hesaplara aktarılmaz. Bağlantı kurulunca katalog yalnızca yeni projenin yayımlanmış gerçek içeriklerini gösterir.
 
 ## Yeni hesabın kurulumu
 
@@ -17,7 +17,7 @@ Ortam değişkenlerini boş bırakın. Altı özgün kısa çizgi öykü ve okuy
 
 ## Kontrol
 
-`npm run typecheck`, `npm run lint`, `npm test`, `npm run build`. SQL testleri PGlite üzerinde taklit Auth ve Storage şemalarıyla çalışır. Gerçek servisleri çağırmaz. Tarayıcı testi için bağlantısız derlemeyi `npm start -- -H 127.0.0.1 -p 3199` ile açıp CHROME değişkenini Chromium dosyasına, UI_BASE değerini http://127.0.0.1:3199 adresine ayarlayarak `npm run test:ui` çalıştırın.
+`npm run typecheck`, `npm run lint`, `npm test`, `npm run build`. SQL testleri PGlite üzerinde taklit Auth ve Storage şemalarıyla çalışır. Gerçek servisleri çağırmaz. Tarayıcı testi için bağlantısız derlemeyi `MOE_LOCAL_TEST_FIXTURES=true npm start -- -H 127.0.0.1 -p 3199` ile açıp CHROME değişkenini Chromium dosyasına, UI_BASE değerini http://127.0.0.1:3199 adresine ayarlayarak `npm run test:ui` çalıştırın.
 
 Canlı geçişten önce yeni hesapta iki ayrı kullanıcıyla RLS, oturum, MFA, imzalı yükleme ve bildirim testleri yapın. Gerçek iOS Safari ile dokunma, yön değişimi ve büyük Webtoon bölümlerini doğrulayın. İlk sürümde katalog ve yönetim listelerinde ilk 1000 kayıt sınırı, haberler için Markdown editörü, uygulama içi bildirim ve temel moderasyon bulunur. Ticari ödeme, arka planda MAL senkronizasyonu ve tam çevrimdışı bölüm indirme pakete dahil değildir.
 

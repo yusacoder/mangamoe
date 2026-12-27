@@ -562,3 +562,43 @@
     font-size: 19px;
   }
 }
+.statsGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.activityList {
+  display: grid;
+  gap: 10px;
+}
+.activityList article {
+  border-bottom: 1px solid #292a30;
+  min-width: 0;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.activityList article > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.activityList article a {
+  color: #ef8294;
+}
+.activityList article small {
+  color: #92939b;
+}
+.activityList article p {
+  white-space: pre-wrap;
+  margin: 8px 0 0;
+}
+.activityList article b {
+  color: #ffbf5e;
+  display: block;
+  margin: 7px 0;
+}
+@media (max-width: 520px) {
+  .statsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

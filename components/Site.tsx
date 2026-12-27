@@ -1,6 +1,6 @@
 "use client";
 import Loading from "./Loading";
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode, type CSSProperties } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -49,6 +49,9 @@ import {
 } from "@/lib/model";
 import { local, save, send, browser } from "@/lib/client";
 import Community from "./Community";
+import { MangaReviews } from "./CommunityFeedback";
+import detailStyles from "./MangaDetail.module.css";
+import { parseHeroSlides, validHeroImage, type HeroSlide } from "@/lib/hero";
 const Admin = dynamic(() => import("./Admin"), { loading: Loading });
 const Account = dynamic(() => import("./Account"), { loading: Loading });
 type Props = {
@@ -72,6 +75,8 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     [overlay, open] = useState(""),
     [q, query] = useState(""),
     [genre, filter] = useState(""),
+    [format, chooseFormat] = useState(""),
+    [demographic, chooseDemographic] = useState(""),
     [limit, more] = useState(24),
     [message, msg] = useState(""),
     [newest, sort] = useState(true),
@@ -203,9 +208,9 @@ export default function Site({ initial, page, id, admin, children }: Props) {
       className="btn ghost"
       onClick={async () => {
         try {
-          if (navigator.share) await navigator.share({ url: location.href });
+          if (navigator.share) await navigator.share({ url: location.origin + location.pathname });
           else {
-            await navigator.clipboard.writeText(location.href);
+            await navigator.clipboard.writeText(location.origin + location.pathname);
             msg("Bağlantı kopyalandı.");
           }
         } catch {
@@ -221,11 +226,13 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     return data.length ? (
       <div className={"grid " + mode}>
         {data.slice(0, max).map((x, i) => {
-          const c = part(x).at(-1),
+          const c = mode === "latest"
+            ? [...part(x)].sort((a,b)=>(b.created_at || "").localeCompare(a.created_at || "") || b.num-a.num)[0]
+            : part(x).at(-1),
             p = progress(x);
           return (
             <div className="card" key={x.id + i}>
-              <Link href={mode === "resume" ? start(x) : link(x)}>
+              <Link href={mode === "resume" ? start(x) : mode === "latest" && c ? read(x.id,c.id) : link(x)}>
                 <div className="cover">
                   <img
                     src={art(x.data.cover)}
@@ -234,13 +241,14 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                     decoding="async"
                   />
                   {mode === "latest" && c && <b>Bölüm {c.num}</b>}
-                  {!page && mode !== "latest" && mode !== "news" && x.data.status && (
-                    <b className="card-status">{x.data.status}</b>
+                  {!page && mode !== "latest" && mode !== "news" && c && (
+                    <b>Bölüm {c.num}</b>
                   )}
-                  {x.data.score && (
-                    <small>
+                  {(x.stars || x.data.score) && (
+                    <small title={x.stars ? "Moe üye puanı" : "MAL puanı"}>
                       <Star size={13} />
-                      {x.data.score}
+                      {x.stars ? Number(x.stars).toFixed(1) : x.data.score}
+                      {!x.stars && <em>MAL</em>}
                     </small>
                   )}
                 </div>
@@ -248,8 +256,9 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                 <span>
                   {mode === "resume" && p
                     ? "Sayfa " + (p.page + 1)
-                    : x.data.category ||
-                      split(x.data.genres).slice(0, 2).join(" · ")}
+                    : !page && x.kind === "manga"
+                      ? [x.data.format, x.data.status].filter(Boolean).join(" · ") || split(x.data.genres).slice(0,2).join(" · ")
+                      : x.data.category || split(x.data.genres).slice(0, 2).join(" · ")}
                 </span>
               </Link>
               {x.kind === "manga" && (
@@ -281,9 +290,23 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     books
       .filter((x) => s.trend?.[x.id]?.[index])
       .sort((a, b) => s.trend![b.id][index] - s.trend![a.id][index]);
+  const popular = [...books].filter((x) => (x.views || 0) > 0 || (s.trend?.[x.id]?.[1] || 0) > 0)
+    .sort((a,b) => (b.views || s.trend?.[b.id]?.[1] || 0) - (a.views || s.trend?.[a.id]?.[1] || 0));
+  const rated = [...books].filter((x) => Number(x.stars) > 0).sort((a,b)=>Number(b.stars)-Number(a.stars));
+  const recentBooks = [...books].sort((a,b)=>(b.created_at || b.publish_at || "").localeCompare(a.created_at || a.publish_at || ""));
   const featured = books
     .filter((x) => x.data.featured === "Evet")
     .sort((a, b) => Number(a.data.order || 0) - Number(b.data.order || 0));
+  const configuredSlides = parseHeroSlides(cfg.heroSlides);
+  const slides: PublicHeroSlide[] = configuredSlides === null
+    ? (featured.length ? featured : recentBooks.slice(0, 5)).map(legacyHero)
+    : configuredSlides.filter((slide) => slide.enabled)
+        .flatMap((slide) => {
+          const item = books.find((x) => x.id === slide.book);
+          // A removed or unpublished manga must not be exposed by its old slider.
+          if (slide.book && !item) return [];
+          return [{ slide, item }];
+        });
   const similar = (items: Item[]) =>
     books.filter(
       (x) =>
@@ -303,18 +326,21 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     [],
     history,
     latest,
-    ranked(0),
+    popular,
     ranked(1),
     similar([...history, ...books.filter((x) => s.shelf[x.id])]),
-    books,
+    recentBooks,
     books.filter((x) => x.data.status === "Devam Ediyor"),
     books.filter((x) => x.data.status === "Tamamlandı"),
     books.filter((x) => x.data.choice === "Evet"),
     news,
+    rated,
+    recentBooks.filter((x)=>fold(x.data.format || "") === "manhwa"),
+    recentBooks.filter((x)=>fold(x.data.format || "") === "manhua"),
   ];
-  const home = (
-    cfg.sections ? split(cfg.sections).map(Number) : sections.map((_, i) => i)
-  ).filter((i) => sections[i] && !split(cfg.hidden).includes(String(i)));
+  const configuredOrder = cfg.sections ? split(cfg.sections).map(Number) : [0,1,2,6,3,11,7,8,5,12,13,4,9,10];
+  const home = [...new Set([...configuredOrder, ...[11,12,13].filter(i=>!configuredOrder.includes(i))])]
+    .filter((i) => sections[i] && !split(cfg.hidden).includes(String(i)));
   const pool =
     page === "haberler"
       ? news
@@ -323,10 +349,15 @@ export default function Site({ initial, page, id, admin, children }: Props) {
         : page === "gecmis"
           ? history
           : page === "populer"
-            ? ranked(1)
+            ? popular
             : books;
+  const isCatalog = ["mangalar", "turler", "populer"].includes(page);
+  const formats = ["Manga", "Manhwa", "Manhua", "Webtoon", "One-shot", "Doujinshi", "Light Novel", "Diğer"];
+  const demographics = [...new Set(books.flatMap((x) => split(x.data.demographic)))];
   const results = pool.filter(
     (x) =>
+      (!isCatalog || !format || x.data.format === format) &&
+      (!isCatalog || !demographic || split(x.data.demographic).includes(demographic)) &&
       (!genre ||
         (page === "kutuphanem"
           ? s.shelf[x.id] === genre
@@ -340,6 +371,8 @@ export default function Site({ initial, page, id, admin, children }: Props) {
           x.data.en,
           x.data.writer,
           x.data.ja,
+          x.data.original,
+          x.data.artist,
         ].join(" "),
       ).includes(fold(term)),
   );
@@ -488,18 +521,18 @@ export default function Site({ initial, page, id, admin, children }: Props) {
         {!page &&
           home.map((i) =>
             i === 0 ? (
-              books.length ? (
+              slides.length ? (
                 <Hero
                   key={0}
-                  items={featured.length ? featured : books.slice(0, 5)}
+                  slides={slides}
                   add={add}
                   start={start}
                   part={part}
                   resume={(x) => !!progress(x)}
                 />
-              ) : (
+              ) : configuredSlides === null || !books.length ? (
                 <EmptyHero key={0} logoUrl={art(cfg.logo || "/moe-logo.svg")} />
-              )
+              ) : null
             ) : !s.online && [6, 8].includes(i) && home.includes(2) ? null : (
               row(
                 sections[i],
@@ -545,14 +578,25 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                 </p>
               ) : (
                 <>
-                  <div className="filters">
+                  <div className={"filters " + detailStyles.filters}>
                     {searchBox}
+                    {isCatalog && (<>
+                      <select aria-label="İçerik formatı" value={format} onChange={(e) => { chooseFormat(e.target.value); more(24); }}>
+                        <option value="">Tüm formatlar</option>
+                        {formats.map((f) => <option key={f}>{f}</option>)}
+                      </select>
+                      <select aria-label="Hedef kitle" value={demographic} onChange={(e) => { chooseDemographic(e.target.value); more(24); }}>
+                        <option value="">Tüm hedef kitleler</option>
+                        {demographics.map((d) => <option key={d}>{d}</option>)}
+                      </select>
+                    </>)}
                     {page !== "gecmis" && (
                       <select
+                        aria-label={isCatalog ? "Tür" : "Filtre"}
                         value={genre}
-                        onChange={(e) => filter(e.target.value)}
+                        onChange={(e) => { filter(e.target.value); more(24); }}
                       >
-                        <option value="">Tümü</option>
+                        <option value="">{isCatalog ? "Tüm türler" : "Tümü"}</option>
                         {options.map((g) => (
                           <option key={g}>{g}</option>
                         ))}
@@ -565,13 +609,14 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                         <button
                           className={"chip " + (genre === g ? "selected" : "")}
                           key={g}
-                          onClick={() => filter(g)}
+                          onClick={() => { filter(genre === g ? "" : g); more(24); }}
                         >
                           {g}
                         </button>
                       ))}
                     </div>
                   )}
+                  {isCatalog && <div className={detailStyles.resultTools}><span>{results.length} seri</span>{(genre || format || demographic || term) && <button onClick={() => { filter(""); chooseFormat(""); chooseDemographic(""); search(""); more(24); }}>Filtreleri temizle</button>}</div>}
                   {cards(
                     results,
                     page === "gecmis"
@@ -590,155 +635,46 @@ export default function Site({ initial, page, id, admin, children }: Props) {
             </>
           )}
         {page === "manga" && item && (
-          <>
-            <div className="detail">
-              <img
-                className="backdrop"
-                alt=""
-                src={art(item.data.banner || item.data.cover)}
-              />
-              <img className="poster" alt="" src={art(item.data.cover)} />
-              <div>
-                <span className="eyebrow">
-                  {item.data.format} · {item.data.status}
-                </span>
+          <div className={detailStyles.page}>
+            <div className={"detail " + detailStyles.hero}>
+              <div className={detailStyles.backdrop} aria-hidden="true"><img alt="" src={art(item.data.banner || item.data.cover)} /></div>
+              <img className={"poster " + detailStyles.poster} alt={item.data.title + " kapağı"} src={art(item.data.cover)} />
+              <div className={detailStyles.info}>
+                <div className={detailStyles.status}><span>{item.data.format || "Seri"}</span>{item.data.status && <span>{item.data.status}</span>}{item.data.demographic && <span>{item.data.demographic}</span>}</div>
                 <h1>{item.data.title}</h1>
-                <p>
-                  {[
-                    ...new Set([
-                      item.data.original,
-                      item.data.en,
-                      item.data.ja,
-                      item.data.aliases,
-                    ]),
-                  ]
-                    .filter((x) => x && x !== item.data.title)
-                    .join(" · ")}
-                </p>
-                <div className="row">
-                  {split(item.data.genres).map((g) => (
-                    <span className="chip" key={g}>
-                      {g}
-                    </span>
-                  ))}
+                <p className={detailStyles.aliases}>{[...new Set([item.data.original,item.data.en,item.data.ja,...split(item.data.aliases)])].filter((x) => x && x !== item.data.title).join(" · ")}</p>
+                <div className={detailStyles.ratings}>
+                  {item.data.score && <span><Star size={17}/> <b>{item.data.score}/10</b> <small>MAL</small></span>}
+                  <span><Star size={17}/> <b>{item.stars || "—"}{item.stars ? "/5" : ""}</b> <small>MOE kullanıcı puanı</small></span>
+                  {item.views != null && <span>{item.views} okuma</span>}
                 </div>
-                <p>{item.data.description || item.data.synopsis}</p>
-                <p>
-                  {[
-                    item.data.writer && "Yazar " + item.data.writer,
-                    item.data.artist && "Çizer " + item.data.artist,
-                    item.data.translation,
-                    item.data.team,
-                    item.data.score && "MAL ★ " + item.data.score,
-                    item.stars && "MOE ★ " + item.stars,
-                    item.views != null && item.views + " okuma",
-                    item.fans != null && item.fans + " favori",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-                <div className="row">
-                  {!!chapters.length && (
-                    <>
-                      <Link className="btn" href={start(item)}>
-                        <BookOpen />
-                        {progress(item) ? "Devam Et" : "İlk Bölümü Oku"}
-                      </Link>
-                      {progress(item) && chapters.length > 1 && (
-                        <Link
-                          className="btn ghost"
-                          href={read(id, chapters[0].id)}
-                        >
-                          İlk Bölüm
-                        </Link>
-                      )}
-                      {chapters.length > 1 && (
-                        <Link
-                          className="btn ghost"
-                          href={read(id, chapters.at(-1)!.id)}
-                        >
-                          Son Bölüm
-                        </Link>
-                      )}
-                    </>
-                  )}
-                  <select
-                    aria-label="Kütüphane"
-                    value={s.shelf[id] || ""}
-                    onChange={(e) => list(item, e.target.value)}
-                  >
-                    <option value="">
-                      {s.shelf[id] ? "Listeden çıkar" : "Kütüphaneye Ekle"}
-                    </option>
-                    {shelves.map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
+                <div className={detailStyles.genres}>{split(item.data.genres).map(g => <span className="chip" key={g}>{g}</span>)}</div>
+                <dl className={detailStyles.facts}>
+                  {[[ "Yazar",item.data.writer],["Çizer",item.data.artist],["Yayın yılı",item.data.year || item.data.start],["Çeviri",item.data.translation],["Ekip",item.data.team],["Bölüm",String(chapters.length)]].filter(([,v])=>v).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+                </dl>
+                <div className={detailStyles.actions}>
+                  {!!chapters.length && <Link className="btn" href={start(item)}><BookOpen /> {progress(item) ? "Kaldığın yerden devam et" : "İlk bölümü oku"}</Link>}
+                  {!!chapters.length && progress(item) && <Link className="btn ghost" href={read(id,[...chapters].sort((a,b)=>a.num-b.num)[0].id)}>İlk bölüm</Link>}
+                  {chapters.length > 1 && <Link className="btn ghost" href={read(id,[...chapters].sort((a,b)=>b.num-a.num)[0].id)}>Son bölüm</Link>}
+                  <button className="btn ghost" aria-pressed={s.shelf[id] === "Favorilerim"} onClick={()=>list(item,s.shelf[id] === "Favorilerim" ? "" : "Favorilerim")}><Bookmark /> {s.shelf[id] === "Favorilerim" ? "Favorilerimde" : "Favorilere ekle"}</button>
+                  <select aria-label="Okuma listesi" value={s.shelf[id] || ""} onChange={(e)=>list(item,e.target.value)}><option value="">{s.shelf[id] ? "Listeden çıkar" : "Okuma listesine ekle"}</option>{shelves.map(x=><option key={x}>{x}</option>)}</select>
                   {share}
-                  {me && (
-                    <select
-                      defaultValue=""
-                      aria-label="Puan"
-                      onChange={(e) =>
-                        send("stars", { id, stars: +e.target.value })
-                          .then(() => router.refresh())
-                          .catch(() => msg("Kaydedilemedi."))
-                      }
-                    >
-                      <option disabled value="">
-                        Puan ver
-                      </option>
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <option key={n} value={n}>
-                          {n} ★
-                        </option>
-                      ))}
-                    </select>
-                  )}
                 </div>
               </div>
             </div>
-            <section>
-              <div className="head">
-                <h2>Bölümler ({chapters.length})</h2>
-                <button onClick={() => sort(!newest)}>
-                  {newest ? "Yeniden eskiye ↓" : "Eskiden yeniye ↑"}
-                </button>
+            {(item.data.description || item.data.synopsis) && <section className={detailStyles.about}><h2>Seri hakkında</h2><p>{item.data.description || item.data.synopsis}</p></section>}
+            <section className={detailStyles.chapters}>
+              <div className="head"><h2>Bölümler ({chapters.length})</h2><button onClick={()=>sort(!newest)} aria-label="Bölüm sırasını değiştir">{newest ? "Yeniden eskiye ↓" : "Eskiden yeniye ↑"}</button></div>
+              <div className={"filters " + detailStyles.filters}>
+                <input type="search" aria-label="Bölüm ara" placeholder="Bölüm ara" value={term} onChange={(e)=>search(e.target.value)}/>
+                <select aria-label="Cilt" value={volume} onChange={(e)=>vol(e.target.value)}><option value="">Tüm ciltler</option>{[...new Set(chapters.map(c=>c.volume))].filter(Boolean).map(x=><option key={x} value={x}>Cilt {x}</option>)}</select>
               </div>
-              <div className="filters">
-                <input
-                  placeholder="Bölüm ara"
-                  value={term}
-                  onChange={(e) => search(e.target.value)}
-                />
-                <select value={volume} onChange={(e) => vol(e.target.value)}>
-                  <option value="">Tüm ciltler</option>
-                  {[...new Set(chapters.map((c) => c.volume))].map((x) => (
-                    <option key={x} value={x}>
-                      Cilt {x}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {chapters
-                .filter(
-                  (c) =>
-                    (!volume || c.volume === volume) &&
-                    fold(c.num + " " + c.title).includes(fold(term)),
-                )
-                .sort((a, b) => (newest ? b.num - a.num : a.num - b.num))
-                .map((c) => (
-                  <Link className="entry" key={c.id} href={read(id, c.id)}>
-                    <BookOpen size={17} />
-                    Bölüm {c.num} · {c.title}
-                    {s.progress.some((p) => p.chapter === c.id) && <Check />}
-                    <ChevronRight />
-                  </Link>
-                ))}
+              {chapters.filter(c=>(!volume || c.volume === volume) && fold(c.num+" "+c.title).includes(fold(term))).sort((a,b)=>newest?b.num-a.num:a.num-b.num).map(c=><Link className={"entry "+detailStyles.chapter} key={c.id} href={read(id,c.id)}><BookOpen size={19}/><span><strong>Bölüm {c.num}</strong>{c.title && <small>{c.title}</small>}</span>{s.progress.some(p=>p.chapter===c.id) && <Check aria-label="Okuma kaydı"/>}<ChevronRight /></Link>)}
+              {!chapters.filter(c=>(!volume || c.volume === volume) && fold(c.num+" "+c.title).includes(fold(term))).length && <p className="empty">{chapters.length ? "Aramana uygun bölüm bulunamadı." : "Henüz yayımlanmış bölüm yok."}</p>}
             </section>
-            {row("Benzer Mangalar", similar([item]))}
-            {community}
-          </>
+            <MangaReviews book={item.id} user={me}/>
+            {row("Benzer Mangalar",similar([item]))}
+          </div>
         )}
         {page === "oku" && (
           <Link href="/profil" className="btn">
@@ -840,23 +776,16 @@ export default function Site({ initial, page, id, admin, children }: Props) {
 function EmptyHero({ logoUrl }: { logoUrl: string }) {
   return (
     <section className="hero moe-empty-hero" aria-label="Manga Moe">
-      <div className="moe-empty-art" aria-hidden="true">
-        <div className="moe-panel-art moe-panel-art-one" />
-        <div className="moe-panel-art moe-panel-art-two" />
-        <div className="moe-panel-art moe-panel-art-three" />
-        <div className="moe-art-mark"><BookOpen strokeWidth={1} /></div>
-      </div>
-      <div className="copy moe-empty-copy">
-        <img className="moe-hero-brand" src={logoUrl} alt="MOE" />
+      <div className="moe-empty-copy">
         <div className="eyebrow"><i /> MANGA · MANHWA · MANHUA</div>
-        <h1>Hikâyenin<br />bir sonraki sayfası<span className="moe-accent">.</span></h1>
-        <p>Manga Moe&apos;da yeni dünyaları keşfet, okuma listeni oluştur ve sevdiğin serileri takip et.</p>
-        <div className="moe-empty-notice"><span /> Katalog hazırlanıyor. Henüz yayımlanmış seri yok.</div>
+        <h1>Bir hikâyenin başlangıcı.</h1>
+        <p>Henüz yayımlanmış seri yok. Yeni manga ve bölümler yayınlandıkça burada yer alacak.</p>
         <div className="row">
-          <Link className="btn" href="/mangalar"><BookOpen /> Mangaları keşfet</Link>
-          <Link className="btn ghost" href="/talepler"><MessageSquarePlus /> Çeviri talepleri</Link>
+          <Link className="btn" href="/mangalar">Mangaları keşfet <ArrowUpRight size={18} /></Link>
+          <Link className="btn ghost" href="/talepler">Çeviri talepleri</Link>
         </div>
       </div>
+      <img className="moe-empty-brand" src={logoUrl} alt="Manga Moe" />
     </section>
   );
 }
@@ -870,9 +799,7 @@ function HomeDiscover({ empty, online }: { empty: boolean; online: boolean }) {
   return (
     <section className="moe-home-discover" aria-label="Manga Moe'yu keşfet">
       <div className="moe-discover-heading">
-        <span className="eyebrow"><i /> MANGA MOE</span>
-        <h2>{empty ? "Keşfedilecek daha çok şey var." : "Okumaya devam et"}</h2>
-        {empty && <p>Yayınlar başladığında manga serileri ve yeni bölümler burada yer alacak.</p>}
+        <h2>{empty ? "Manga Moe'yu keşfet" : "Okuma araçları"}</h2>
       </div>
       <div className="moe-discover-links">
         {links.map(([Icon, title, text, href]) => (
@@ -953,132 +880,120 @@ function MangaRail({
   );
 }
 
+type PublicHeroSlide = { slide: HeroSlide; item?: Item; desktopZoom?: number; mobileZoom?: number };
+const focal = (value: string | undefined, fallback = 50) => {
+  const n = value === undefined || value === "" ? fallback : Number(value);
+  return Number.isFinite(n) ? Math.max(0,Math.min(100,n)) : fallback;
+};
+const zoom = (value?: string) => Math.min(3, Math.max(1, Number(value || 1) || 1));
+function legacyHero(item: Item): PublicHeroSlide {
+  const d = item.data;
+  return {
+    item,
+    slide: {
+      id:item.id, book:item.id, title:d.title, description:d.description || d.synopsis || "",
+      desktop: validHeroImage(d.banner || d.cover || "") ? d.banner || d.cover || "" : "",
+      mobile: validHeroImage(d.cover || "") ? d.cover || "" : "",
+      desktopX:focal(d.desktopX),desktopY:focal(d.desktopY),
+      mobileX:focal(d.mobileX),mobileY:focal(d.mobileY),
+      duration: 9.5, enabled:true, order:0,
+    },
+    desktopZoom:zoom(d.desktopZoom), mobileZoom:zoom(d.mobileZoom),
+  };
+}
+
 function Hero({
-  items,
+  slides,
   part,
   start,
   add,
   resume,
 }: {
-  items: Item[];
+  slides: PublicHeroSlide[];
   part: (x: Item) => State["chapters"];
   start: (x: Item) => string;
   add: (x: Item) => ReactNode;
   resume: (x: Item) => boolean;
 }) {
   const [index, go] = useState(0),
-    [pause, stop] = useState(false),
+    [hover, setHover] = useState(false),
+    [focused, setFocused] = useState(false),
     [manualPause, setManualPause] = useState(false),
     touch = useRef({ x: 0, y: 0 });
-  const i = index % items.length,
-    x = items[i],
-    d = x.data,
-    n = part(x).length;
+  const i = index % slides.length,
+    {slide,item:x,desktopZoom=1,mobileZoom=1} = slides[i],
+    d = x?.data || {},
+    title = slide.title || d.title || "Manga Moe",
+    description = slide.description || d.description || d.synopsis || "",
+    n = x ? part(x).length : 0,
+    desktop = art(slide.desktop || d.banner || d.cover || slide.mobile),
+    mobile = art(slide.mobile || d.cover || slide.desktop || d.banner);
+  const imageStyle = {
+    "--hero-desktop-focus": slide.desktopX + "% " + slide.desktopY + "%",
+    "--hero-mobile-focus": slide.mobileX + "% " + slide.mobileY + "%",
+    "--hero-desktop-zoom": desktopZoom,
+    "--hero-mobile-zoom": mobileZoom,
+  } as CSSProperties;
   useEffect(() => {
-    if (
-      pause ||
-      manualPause ||
-      items.length < 2 ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
-    const timer = setTimeout(() => go((i + 1) % items.length), 9500);
+    if (hover || focused || manualPause || slides.length < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = setTimeout(() => go((i + 1) % slides.length), slide.duration * 1000);
     return () => clearTimeout(timer);
-  }, [i, pause, manualPause, items.length]);
-  const step = (by: number) => go((i + items.length + by) % items.length);
+  }, [i,hover,focused,manualPause,slides.length,slide.duration]);
+  const step = (by: number) => go((i + slides.length + by) % slides.length);
   return (
-    <div
+    <section
       className="hero moe-featured-hero"
-      role="region"
       aria-label="Öne çıkan mangalar"
-      onMouseEnter={() => stop(true)}
-      onMouseLeave={() => stop(false)}
-      onFocus={() => stop(true)}
-      onBlur={() => stop(false)}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(true); }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
       onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
       onTouchEnd={(e) => {
         const dx = e.changedTouches[0].clientX - touch.current.x;
         const dy = e.changedTouches[0].clientY - touch.current.y;
-        if (items.length > 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) step(dx > 0 ? -1 : 1);
+        if (slides.length > 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) step(dx > 0 ? -1 : 1);
       }}
     >
-      <div
-        className={"scene " + ((!d.banner || d.banner === d.cover) ? "vertical" : "")}
-        key={x.id}
-      >
-        {["desktop", "mobile"].map((mode) => (
-          <img
-            key={mode}
-            fetchPriority="high"
-            className={mode}
-            src={art(d.banner || d.cover)}
-            alt=""
-            style={{
-              objectPosition:
-                (d[mode + "X"] || 50) + "% " + (d[mode + "Y"] || 50) + "%",
-              transform: "scale(" + Math.max(1, Number(d[mode + "Zoom"] || 1) || 1) + ")",
-            }}
-          />
-        ))}
-      </div>
-      <div className="copy" key={"t" + x.id}>
-        <div className="eyebrow">
-          <i />
-          ÖNE ÇIKAN MANGA
-        </div>
-        <h1>
-          <Link href={link(x)}>{d.title}</Link>
-        </h1>
-        <div className="facts">
-          {(x.stars || d.score) && (
-            <b>
-              <Star size={16} />
-              {x.stars || d.score}
-            </b>
-          )}
-          <span>
-            <Layers3 size={16} />
-            {n} Bölüm
-          </span>
-          {split(d.genres)
-            .slice(0, 3)
-            .map((g) => (
-              <span key={g}>{g}</span>
-            ))}
-        </div>
-        <p>{d.description || d.synopsis}</p>
+      <picture className="moe-hero-picture" key={slide.id} style={imageStyle}>
+        <source media="(max-width: 680px)" srcSet={mobile} />
+        <img src={desktop} alt="" fetchPriority="high" decoding="async" />
+      </picture>
+      <div className="copy" key={"t" + slide.id}>
+        <div className="eyebrow"><i /> ÖNE ÇIKANLAR</div>
+        <h1>{x ? <Link href={link(x)}>{title}</Link> : title}</h1>
+        {x && (
+          <div className="facts">
+            {(x.stars || d.score) && <b title={x.stars ? "Moe üye puanı" : "MAL puanı"}><Star size={16} />{x.stars || d.score}{!x.stars && " MAL"}</b>}
+            {d.format && <span>{d.format}</span>}
+            <span><Layers3 size={16} />{n} Bölüm</span>
+            {split(d.genres).slice(0,3).map((g)=><span key={g}>{g}</span>)}
+          </div>
+        )}
+        {description && <p>{description}</p>}
         <div className="row">
-          <Link href={start(x)} className="btn">
+          <Link href={x ? start(x) : "/mangalar"} className="btn">
             <BookOpen />
-            {resume(x) ? "Devam Et" : n ? "Okumaya Başla" : "Seriye Git"}
+            {x ? resume(x) ? "Devam Et" : n ? "Okumaya Başla" : "Seriye Git" : "Mangaları keşfet"}
           </Link>
-          {add(x)}
+          {x ? add(x) : <Link href="/talepler" className="btn ghost">Çeviri talepleri</Link>}
         </div>
       </div>
-      {items.length > 1 && (
+      {slides.length > 1 && (
         <div className="slider">
-          <button aria-label="Önceki manga" onClick={() => step(-1)}>
-            <ChevronLeft />
-          </button>
-          <div>
-            {items.map((v, j) => (
-              <button
-                key={v.id}
-                aria-label={v.data.title}
-                className={i === j ? "now" : ""}
-                aria-current={i === j ? "true" : undefined}
-                onClick={() => go(j)}
-              />
+          <button aria-label="Önceki manga" onClick={() => step(-1)}><ChevronLeft /></button>
+          <div aria-label="Slayt seçimi">
+            {slides.map(({slide:v,item},j)=>(
+              <button key={v.id} aria-label={v.title || item?.data.title || "Slayt "+(j+1)}
+                className={i===j?"now":""} aria-current={i===j?"true":undefined} onClick={()=>go(j)} />
             ))}
           </div>
-          <button className="moe-slider-pause" aria-label={manualPause ? "Otomatik geçişi başlat" : "Otomatik geçişi duraklat"} onClick={() => setManualPause((old) => !old)}>
-            {manualPause ? <Play size={17} /> : <Pause size={17} />}
+          <button className="moe-slider-pause" aria-label={manualPause ? "Otomatik geçişi başlat" : "Otomatik geçişi duraklat"} onClick={()=>setManualPause(old=>!old)}>
+            {manualPause?<Play size={17}/>:<Pause size={17}/>}
           </button>
-          <button aria-label="Sonraki manga" onClick={() => step(1)}>
-            <ChevronRight />
-          </button>
+          <button aria-label="Sonraki manga" onClick={()=>step(1)}><ChevronRight/></button>
         </div>
       )}
-    </div>
+    </section>
   );
 }

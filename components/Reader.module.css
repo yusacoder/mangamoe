@@ -1,0 +1,28 @@
+.reader :global(.readtop), .reader :global(.readbottom) { gap:clamp(4px,1vw,18px); padding-inline:max(10px,env(safe-area-inset-left)); }
+.reader :global(.readtop) { padding-top:env(safe-area-inset-top); height:calc(60px + env(safe-area-inset-top)); }
+.reader :global(.readtop strong) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.reader :global(.readtop button),.reader :global(.readtop a) { flex:0 0 38px; min-width:0; width:38px; min-height:42px; padding:5px; display:grid; place-items:center; }
+.reader :global(.readtop select) { flex:0 1 170px; min-width:0; max-width:170px; }
+.reader :global(.readbottom button) { flex:none; padding:6px; min-height:42px; }
+.reader :global(.readbottom input) { min-width:24px; flex:1 1 50px; width:100%; }
+.reader :global(.readbottom b) { flex:none; font-variant-numeric:tabular-nums; }
+.reader :global(.paper) { padding-top:calc(60px + env(safe-area-inset-top)); padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
+.reader :global(.readbottom) { justify-content:center; }
+.image { position:relative; display:grid; place-items:center; width:100%; min-width:0; }
+.image img { grid-area:1/1; }
+.placeholder { grid-area:1/1; inset:0; position:absolute; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; color:#e1e2e8; background:#14151a; min-width:0; text-align:center; font-size:14px; padding:12px; }
+.placeholder[role="status"] { animation:pulse 1.5s ease-in-out infinite alternate; }
+.placeholder button { background:#262831; border:1px solid #ffffff30; padding:8px 12px; border-radius:5px; display:flex; align-items:center; gap:6px; }
+@keyframes pulse { to { background:#20212a; } }
+.options,.comments { width:min(400px,100vw) !important; max-height:100dvh; overflow-y:auto; padding-bottom:calc(20px + env(safe-area-inset-bottom)); }
+.comments { width:min(560px,100vw) !important; }
+.restore { position:fixed; z-index:5; top:calc(10px + env(safe-area-inset-top)); right:12px; border-radius:50%; width:44px; height:44px; display:grid; place-items:center; background:#101117d9; }
+@media(max-width:680px) {
+.reader :global(.readtop select) { flex:1; margin-right:0; }
+.reader :global(.readtop button),.reader :global(.readtop a) { flex-basis:32px; width:32px; padding:3px; }
+.reader :global(.readbottom) { gap:3px; font-size:12px; }
+.reader :global(.readbottom button) { padding-inline:3px; }
+.reader :global(.readbottom button svg) { width:18px; }
+.reader :global(.readbottom input) { margin:0 2px; }
+}
+@media(prefers-reduced-motion:reduce) {.placeholder[role="status"] { animation:none; }}

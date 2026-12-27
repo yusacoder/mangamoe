@@ -1,6 +1,43 @@
 "use client";
 import { localDate } from "@/lib/model";
-import { useState, useRef } from "react";
+import { useState } from "react";
+import Link from "next/link";
+import {
+  LayoutDashboard,
+  BookOpen,
+  Layers,
+  Newspaper,
+  Image,
+  MessageSquare,
+  ClipboardList,
+  Gift,
+  Bell,
+  Shield,
+  Users,
+  Settings,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Search,
+  ExternalLink,
+  Menu,
+  Grid3X3,
+} from "lucide-react";
+import {
+  FORMATS,
+  DEMOGRAPHICS,
+  STATUS,
+  DIRECTIONS,
+  AGE_RATINGS,
+  GENRES,
+  unique,
+  formatLabel,
+  statusLabel,
+} from "@/lib/catalog";
+import HeroEditor from "./HeroEditor";
+import { CommunityModeration } from "./CommunityFeedback";
+import "./admin.css";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import {
@@ -18,18 +55,18 @@ import {
 import { send } from "@/lib/client";
 const Uploader = dynamic(() => import("./Uploader"));
 const groups: Fields = {
-  overview: "Genel bakış ve istatistikler",
-  manga: "Manga yönetimi · MAL · Slider",
-  bolum: "Bölümler · Toplu yükleme · Depolama",
+  overview: "Genel bakış",
+  manga: "Manga yönetimi",
+  bolum: "Bölüm yönetimi",
   haber: "Haber yönetimi",
-  gorunum: "Ana sayfa · Navbar · Footer · Türler",
-  moderasyon: "Yorumlar · Talepler · Şikâyetler · Yaptırımlar",
+  gorunum: "Görünüm ve türler",
+  moderasyon: "Moderasyon",
   basvuru: "Başvuru merkezi",
   magaza: "Mağaza ve hediyeler",
   bildirim: "Bildirim gönder",
-  kayit: "Güvenlik ve işlem kayıtları",
-  owner: "Kullanıcılar · Ekip · Roller · Rozetler",
-  settings: "Site · SEO · Logo · Bakım · Okuma",
+  kayit: "İşlem kayıtları",
+  owner: "Kullanıcılar ve roller",
+  settings: "Site ayarları",
 };
 const fields: Record<string, Fields> = {
   manga: {
@@ -40,9 +77,13 @@ const fields: Record<string, Fields> = {
     synopsis: "Orijinal açıklama",
     writer: "Yazar",
     artist: "Çizer",
-    genres: "Türler (virgülle ayır)",
+    genres: "Türler",
+    demographic: "Hedef kitle",
     themes: "Temalar",
-    format: "Manga / Manhwa / Manhua",
+    format: "İçerik türü",
+    year: "Yayın yılı",
+    age: "Yaş sınırlaması",
+    direction: "Okuma yönü",
     status: "Yayın durumu",
     translation: "Çeviri durumu",
     team: "Ekip",
@@ -53,8 +94,7 @@ const fields: Record<string, Fields> = {
     score: "MAL puanı",
     mal_url: "MAL bağlantısı",
     banner: "Banner URL",
-    featured: "Slider",
-    order: "Slider sırası",
+
     choice: "Editörün seçimi",
   },
   haber: {
@@ -94,19 +134,117 @@ export default function Admin({
   rows: Record<string, Record<string, unknown>[]>;
 }) {
   const [tab, select] = useState("overview"),
+    [navOpen, toggleNav] = useState(false),
+    [filter, filterBy] = useState(""),
+    [status, statusBy] = useState(""),
+    [sort, sortBy] = useState("new"),
+    [page, setPage] = useState(0),
+    [memberPage, setMemberPage] = useState(0),
+    [memberQuery, setMemberQuery] = useState(""),
+    [activityPage, setActivityPage] = useState(0),
+    [activityQuery, setActivityQuery] = useState(""),
+    [editExisting, setEditExisting] = useState(false),
+    [editing, setEditing] = useState(false),
+    [genreQuery, setGenreQuery] = useState(""),
     [q, search] = useState(""),
     [d, set] = useState<Fields>({}),
     [id, key] = useState(""),
     [notice, msg] = useState(""),
     [mal, results] = useState<Fields[]>([]),
-    [mobile, switchMode] = useState(false),
     [busy, lock] = useState(false);
   const router = useRouter(),
-    origin = useRef({ x: 0, y: 0 }),
-    all = (rows.items || []) as unknown as Item[],
-    mode = mobile ? "mobile" : "desktop";
+    all = (rows.items || []) as unknown as Item[];
   const items = all.filter((x) => x.kind === tab),
     setting = ["gorunum", "settings"].includes(tab);
+  const filtered = items
+    .filter(
+      (x) =>
+        (!status || (x.data.state || "Taslak") === status) &&
+        fold(x.data.title + " " + x.id + " " + (x.data.format || "")).includes(
+          fold(filter),
+        ),
+    )
+    .sort((a, b) =>
+      sort === "title"
+        ? (a.data.title || "").localeCompare(b.data.title || "", "tr")
+        : sort === "old"
+          ? String(a.created_at).localeCompare(String(b.created_at))
+          : String(b.created_at).localeCompare(String(a.created_at)),
+    );
+  const pageSize = 12;
+  function paginate<T>(v: T[], current = page) {
+    return v.slice(current * pageSize, (current + 1) * pageSize);
+  }
+  function pagination(n: number, current = page, change = setPage) {
+    return (
+      <div className="moe-admin-pagination">
+        <span>
+          {n} kayıt ·{" "}
+          {Math.min(current + 1, Math.max(1, Math.ceil(n / pageSize)))} /{" "}
+          {Math.max(1, Math.ceil(n / pageSize))}
+        </span>
+        <button
+          disabled={current === 0}
+          onClick={() => change((p) => p - 1)}
+          aria-label="Önceki sayfa"
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <button
+          disabled={(current + 1) * pageSize >= n}
+          onClick={() => change((p) => p + 1)}
+          aria-label="Sonraki sayfa"
+        >
+          <ChevronRight size={18} />
+        </button>
+      </div>
+    );
+  }
+  function editItem(x?: Item) {
+    set(
+      x
+        ? {
+            ...x.data,
+            date: x.data.date ? localDate(x.data.date) : "",
+            ...(tab === "manga"
+              ? {
+                  format: formatLabel(x.data.format),
+                  status: statusLabel(x.data.status),
+                }
+              : {}),
+          }
+        : {
+            state: "Taslak",
+            ...(tab === "manga"
+              ? {
+                  format: "Manga",
+                  status: "Devam Ediyor",
+                  direction: "Sağdan sola",
+                }
+              : {}),
+          },
+    );
+    key(x?.id || "");
+    setEditExisting(!!x);
+    setEditing(true);
+  }
+  function choose(k: string) {
+    select(k);
+    key("");
+    msg("");
+    results([]);
+    setEditing(false);
+    setPage(0);
+    setMemberPage(0);
+    setMemberQuery("");
+    setActivityPage(0);
+    setActivityQuery("");
+    filterBy("");
+    statusBy("");
+    toggleNav(false);
+    window.scrollTo({ top: 0 });
+    set(["gorunum", "settings"].includes(k) ? s.settings : {});
+  }
   async function run(op: string, body: object = {}) {
     if (busy) return;
     lock(true);
@@ -114,15 +252,17 @@ export default function Admin({
       await send(op, body);
       msg("Kaydedildi.");
       router.refresh();
+      return true;
     } catch {
       msg(
         "İşlem başarısız. İzinleri, zorunlu alanları ve mükerrer kayıtları kontrol et.",
       );
+      return false;
     } finally {
       lock(false);
     }
   }
-  const put = (k: string, v: string) => set({ ...d, [k]: v });
+  const put = (k: string, v: string) => set((old) => ({ ...old, [k]: v }));
   function input(k: string, label: string) {
     const props = {
       value: d[k] || "",
@@ -133,6 +273,11 @@ export default function Admin({
       ) => put(k, e.target.value),
     };
     const options: Record<string, string[]> = {
+      format: FORMATS,
+      demographic: DEMOGRAPHICS,
+      status: STATUS,
+      age: AGE_RATINGS,
+      direction: DIRECTIONS,
       type: ["Banner", "Çerçeve"],
       state: ["Taslak", "Zamanlı", "Yayında"],
       category: [...categories, ...split(s.settings.categories)],
@@ -142,13 +287,64 @@ export default function Admin({
         ),
       ),
     };
+    if (k === "genres" && tab === "manga") {
+      const picked = split(d.genres);
+      const genres = unique([
+        ...GENRES,
+        ...split(s.settings.genres),
+        ...all
+          .filter((x) => x.kind === "manga")
+          .flatMap((x) => split(x.data.genres)),
+        ...picked,
+      ]).filter((x) => !DEMOGRAPHICS.some((y) => fold(x) === fold(y)));
+      return (
+        <div className="moe-admin-genres" key={k}>
+          <label>
+            Türler
+            <input
+              placeholder="Tür ara…"
+              value={genreQuery}
+              onChange={(e) => setGenreQuery(e.target.value)}
+            />
+          </label>
+          <div className="moe-admin-tabs">
+            {picked.map((g) => (
+              <button
+                type="button"
+                className="active"
+                key={g}
+                onClick={() => put(k, picked.filter((x) => x !== g).join(", "))}
+              >
+                {g} ×
+              </button>
+            ))}
+          </div>
+          <div className="moe-admin-genre-options">
+            {genres
+              .filter(
+                (g) =>
+                  fold(g).includes(fold(genreQuery)) && !picked.includes(g),
+              )
+              .map((g) => (
+                <button
+                  type="button"
+                  key={g}
+                  onClick={() => put(k, [...picked, g].join(", "))}
+                >
+                  + {g}
+                </button>
+              ))}
+          </div>
+        </div>
+      );
+    }
     return (
       <label key={k}>
         {label}
         {Object.hasOwn(options, k) ? (
           <select {...props}>
             <option value="">Seç</option>
-            {options[k].map((v) => (
+            {unique([...options[k], d[k] || ""]).map((v) => (
               <option key={v}>{v}</option>
             ))}
           </select>
@@ -167,49 +363,207 @@ export default function Admin({
     );
   }
   const order = d.sections
-      ? split(d.sections).map(Number)
+      ? [
+          ...new Set([
+            ...split(d.sections)
+              .map(Number)
+              .filter(
+                (n) => Number.isInteger(n) && n >= 0 && n < sections.length,
+              ),
+            ...sections.map((_, i) => i),
+          ]),
+        ]
       : sections.map((_, i) => i),
     hidden = split(d.hidden);
+  const memberRows = (rows.members || s.people).filter((p) =>
+    fold(String(p.username) + " " + String(p.role)).includes(fold(memberQuery)),
+  );
+  const activityRows = (rows.activity || []).filter(
+    (x) =>
+      (x.kind === "application") === (tab === "basvuru") &&
+      fold(
+        String(x.kind) + " " + String(x.subject) + " " + String(x.body),
+      ).includes(fold(activityQuery)),
+  );
+  const auditRows = (rows.audit || []).filter((x) =>
+    fold(
+      String(x.created_at) + " " + String(x.action) + " " + String(x.resource),
+    ).includes(fold(filter)),
+  );
   return (
-    <div className="admin">
-      <aside>
-        <input
-          placeholder="Panelde ara"
-          value={q}
-          onChange={(e) => search(e.target.value)}
-        />
-        {Object.entries(groups)
-          .filter(
-            ([k, v]) =>
-              (k === "overview" ||
-                s.access.includes(k === "settings" ? "owner" : k)) &&
-              fold(v).includes(fold(q)),
-          )
-          .map(([k, v]) => (
-            <button
-              className={tab === k ? "active" : ""}
-              key={k}
-              onClick={() => {
-                select(k);
-                key("");
-                msg("");
-                results([]);
-                set(["gorunum", "settings"].includes(k) ? s.settings : {});
-              }}
-            >
-              {v}
-            </button>
+    <div className="moe-admin">
+      <aside
+        className={navOpen ? "moe-admin-sidebar open" : "moe-admin-sidebar"}
+      >
+        <div className="moe-admin-brand">
+          <img src="/moe-logo.svg" alt="MOE" />
+          <span>YÖNETİM MERKEZİ</span>
+        </div>
+        <button
+          className="moe-admin-nav-toggle"
+          onClick={() => toggleNav(!navOpen)}
+          aria-expanded={navOpen}
+        >
+          <Menu size={18} /> Menü <ChevronDown size={15} />
+        </button>
+        <div className="moe-admin-nav-content">
+          <label className="moe-admin-search">
+            <Search size={16} />
+            <input
+              placeholder="Panelde ara"
+              value={q}
+              onChange={(e) => search(e.target.value)}
+            />
+          </label>
+          {[
+            [
+              "ÇALIŞMA ALANI",
+              ["overview", "manga", "bolum", "haber", "gorunum", "slider"],
+            ],
+            ["TOPLULUK", ["moderasyon", "basvuru", "magaza", "bildirim"]],
+            ["SİSTEM", ["owner", "kayit", "settings"]],
+          ].map(([category, keys]) => (
+            <div className="moe-admin-navgroup" key={category as string}>
+              <span>{category as string}</span>
+              {(keys as string[])
+                .filter(
+                  (k) =>
+                    (k === "overview" ||
+                      s.access.includes(
+                        k === "settings"
+                          ? "owner"
+                          : k === "slider"
+                            ? "gorunum"
+                            : k,
+                      )) &&
+                    fold(k === "slider" ? "Hero Slider" : groups[k]).includes(
+                      fold(q),
+                    ),
+                )
+                .map((k) => {
+                  const Icon =
+                    {
+                      overview: LayoutDashboard,
+                      manga: BookOpen,
+                      bolum: Layers,
+                      haber: Newspaper,
+                      gorunum: Grid3X3,
+                      slider: Image,
+                      moderasyon: MessageSquare,
+                      basvuru: ClipboardList,
+                      magaza: Gift,
+                      bildirim: Bell,
+                      owner: Users,
+                      kayit: Shield,
+                      settings: Settings,
+                    }[k] || Settings;
+                  return (
+                    <button
+                      className={tab === k ? "active" : ""}
+                      onClick={() => choose(k)}
+                      key={k}
+                    >
+                      <Icon size={18} />
+                      <span>{k === "slider" ? "Hero Slider" : groups[k]}</span>
+                    </button>
+                  );
+                })}
+            </div>
           ))}
+          <Link className="moe-admin-back" href="/">
+            <ExternalLink size={16} /> Siteye dön
+          </Link>
+        </div>
       </aside>
-      <div>
-        <h2>{groups[tab]}</h2>
-        <p role="status">{notice}</p>
-        {tab === "overview" && (
-          <p>
-            {s.items.filter((i) => i.kind === "manga").length} yayımlanmış seri
-            · {s.chapters.length} bölüm · {s.people.length} aktif hesap ·{" "}
-            {s.items.reduce((a, x) => a + (x.views || 0), 0)} görüntüleme
+      <div className="moe-admin-main">
+        <div className="moe-admin-top">
+          <div>
+            <span>MOE / YÖNETİM</span>
+            <h2>{tab === "slider" ? "Hero Slider" : groups[tab]}</h2>
+          </div>
+          <div className="moe-admin-account">
+            <Link href="/bildirimler" aria-label="Bildirimler">
+              <Bell size={19} />
+              {s.alerts.filter((x) => !x.seen).length > 0 && (
+                <b>{s.alerts.filter((x) => !x.seen).length}</b>
+              )}
+            </Link>
+            <Link href="/profil">
+              <img src={art(s.user?.profile.avatar)} alt="" />
+              <span>
+                {s.user?.username}
+                <small>{s.user?.role}</small>
+              </span>
+            </Link>
+          </div>
+        </div>
+        {notice && (
+          <p className="moe-admin-notice" role="status">
+            {notice}
           </p>
+        )}
+        {tab === "overview" && (
+          <>
+            <section className="moe-admin-welcome">
+              <small>YÖNETİM MERKEZİ</small>
+              <h3>Hoş geldin, {s.user?.username}</h3>
+              <p>
+                İçeriklerini, topluluğunu ve site ayarlarını tek bir yerden
+                yönet.
+              </p>
+            </section>
+            <div className="moe-admin-stats">
+              {rows.stats?.map((x) => (
+                <div key={String(x.label)}>
+                  <span>{String(x.label)}</span>
+                  <strong>
+                    {x.value === null || x.value === undefined
+                      ? "—"
+                      : x.unit === "bytes"
+                        ? (Number(x.value) / 1024 ** 2).toFixed(2) + " MB"
+                        : Number(x.value).toLocaleString("tr-TR")}
+                  </strong>
+                  {x.hint != null && <small>{String(x.hint)}</small>}
+                </div>
+              ))}
+            </div>
+            {!rows.stats?.length && (
+              <p>
+                İstatistikleri görüntülemek için ilgili yönetim iznine sahip
+                olmalısın.
+              </p>
+            )}
+            <div className="moe-admin-panel">
+              <h3>Hızlı işlemler</h3>
+              <div className="moe-admin-toolbar">
+                {[
+                  ["manga", "Manga yönetimi"],
+                  ["bolum", "Bölüm yükle"],
+                  ["haber", "Haber yönetimi"],
+                  ["slider", "Slider düzenle"],
+                  ["moderasyon", "Moderasyon"],
+                ]
+                  .filter(([k]) =>
+                    s.access.includes(k === "slider" ? "gorunum" : k),
+                  )
+                  .map(([k, label]) => (
+                    <button key={k} onClick={() => choose(k)}>
+                      {label}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          </>
+        )}
+        {tab === "slider" && (
+          <HeroEditor
+            value={s.settings.heroSlides}
+            books={s.items.filter((x) => x.kind === "manga")}
+            busy={busy}
+            save={async (value) => {
+              await run("appearance", { data: { heroSlides: value } });
+            }}
+          />
         )}
         {tab === "bolum" && (
           <Uploader
@@ -218,10 +572,15 @@ export default function Admin({
                 await run("removeChapter", { id });
             }}
             items={(rows.items ? all : s.items).filter(
-              (x) => x.kind === "manga",
+              (x) =>
+                x.kind === "manga" &&
+                formatLabel(x.data.format) !== "Light Novel",
             )}
             rows={rows}
-            commit={(data, files) => run("chapter", { data, files })}
+            commit={async (data, files) => {
+              if (!(await run("chapter", { data, files })))
+                throw Error("Kaydedilemedi");
+            }}
           />
         )}
         {tab === "manga" && (
@@ -250,8 +609,16 @@ export default function Admin({
                 className="entry"
                 key={x.mal_id}
                 onClick={() => {
-                  set(x);
+                  set({
+                    ...x,
+                    state: "Taslak",
+                    format: formatLabel(x.format),
+                    status: statusLabel(x.status),
+                    year: x.start?.slice(0, 4) || "",
+                  });
                   key("");
+                  setEditing(true);
+                  setEditExisting(false);
                   results([]);
                 }}
               >
@@ -263,211 +630,282 @@ export default function Admin({
         )}
         {fields[tab] && (
           <>
-            <div className="row">
-              {items.map((x) => (
-                <button
-                  className="chip"
-                  key={x.id}
-                  onClick={() => {
-                    set({
-                      ...x.data,
-                      date: x.data.date ? localDate(x.data.date) : "",
-                    });
-                    key(x.id);
-                  }}
-                >
-                  {x.data.title} · {x.data.state || "Taslak"}
-                </button>
-              ))}
-              {!setting && (
-                <button
-                  onClick={() => {
-                    set({});
-                    key("");
-                  }}
-                >
-                  + Yeni kayıt
-                </button>
-              )}
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (setting) {
-                  const data = Object.fromEntries(
-                    [
-                      ...Object.keys(fields[tab]),
-                      ...(tab === "gorunum" ? ["sections", "hidden"] : []),
-                    ].map((k) => [k, d[k] || ""]),
-                  );
-                  run(tab === "settings" ? "settings" : "appearance", { data });
-                } else
-                  run("item", {
-                    id,
-                    kind: tab,
-                    data: {
-                      ...d,
-                      date: d.date ? new Date(d.date).toISOString() : "",
-                    },
-                  });
-              }}
-            >
-              {!setting && (
-                <>
-                  <label>
-                    Kısa ad
-                    <input
-                      pattern="[a-z0-9-]+"
-                      placeholder="ornek-seri"
-                      required
-                      value={id}
-                      onChange={(e) => key(e.target.value)}
-                    />
-                  </label>
-                  {input("title", "Türkçe başlık")}
-                  {input("cover", "Kapak URL")}
-                  {input("description", "Türkçe açıklama")}
-                </>
-              )}
-              {Object.entries(fields[tab]).map(([k, label]) => input(k, label))}
-              {tab === "haber" && (
-                <div className="row">
-                  {[
-                    ["Kalın", "**metin**"],
-                    ["Başlık", "## Başlık"],
-                    ["Görsel", "![açıklama](https://)"],
-                    ["Bağlantı", "[metin](https://)"],
-                  ].map(([l, v]) => (
-                    <button
-                      type="button"
-                      className="chip"
-                      key={l}
-                      onClick={() => put("body", (d.body || "") + "\n\n" + v)}
-                    >
-                      {l}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {tab === "manga" && (
-                <>
-                  <button type="button" onClick={() => switchMode(!mobile)}>
-                    {mobile ? "Mobil" : "Masaüstü"} · görünümü değiştir
+            {!setting && (
+              <section className="moe-admin-panel">
+                <div className="moe-admin-panel-head">
+                  <h3>Kayıtlar</h3>
+                  <button onClick={() => editItem()}>
+                    <Plus size={16} /> Yeni kayıt
                   </button>
-                  <div
-                    style={{
-                      aspectRatio: mobile ? "4/5" : "2.7",
-                      width: mobile ? "250px" : "100%",
-                      overflow: "hidden",
-                      touchAction: "none",
+                </div>
+                <div className="moe-admin-toolbar">
+                  <input
+                    aria-label="Kayıtlarda ara"
+                    placeholder="Kayıtlarda ara"
+                    value={filter}
+                    onChange={(e) => {
+                      filterBy(e.target.value);
+                      setPage(0);
                     }}
-                    onPointerDown={(e) => {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      origin.current = { x: e.clientX, y: e.clientY };
-                    }}
-                    onPointerMove={(e) => {
-                      if (!e.currentTarget.hasPointerCapture(e.pointerId))
-                        return;
-                      const bound = (x: number) =>
-                        String(Math.max(0, Math.min(100, x)));
-                      set({
-                        ...d,
-                        [mode + "X"]: bound(
-                          Number(d[mode + "X"] || 50) +
-                            (origin.current.x - e.clientX) / 2,
-                        ),
-                        [mode + "Y"]: bound(
-                          Number(d[mode + "Y"] || 50) +
-                            (origin.current.y - e.clientY) / 2,
-                        ),
-                      });
-                      origin.current = { x: e.clientX, y: e.clientY };
+                  />
+                  <select
+                    aria-label="Yayın durumu filtresi"
+                    value={status}
+                    onChange={(e) => {
+                      statusBy(e.target.value);
+                      setPage(0);
                     }}
                   >
-                    <img
-                      alt=""
-                      draggable={false}
-                      src={art(d.banner || d.cover)}
-                      style={{
-                        height: "100%",
-                        width: "100%",
-                        objectFit: "cover",
-                        objectPosition:
-                          (d[mode + "X"] || 50) +
-                          "% " +
-                          (d[mode + "Y"] || 50) +
-                          "%",
-                        transform: "scale(" + (d[mode + "Zoom"] || 1) + ")",
-                      }}
-                    />
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={3}
-                    step={0.05}
-                    value={d[mode + "Zoom"] || 1}
-                    onChange={(e) => put(mode + "Zoom", e.target.value)}
-                  />
-                </>
-              )}
-              {tab === "gorunum" &&
-                order.map((n, i) => (
-                  <div key={n} className="row">
-                    <input
-                      type="checkbox"
-                      checked={!hidden.includes(String(n))}
-                      onChange={(e) =>
-                        put(
-                          "hidden",
-                          (e.target.checked
-                            ? hidden.filter((x) => x !== String(n))
-                            : [...hidden, String(n)]
-                          ).join(","),
-                        )
+                    <option value="">Tüm durumlar</option>
+                    {["Taslak", "Zamanlı", "Yayında"].map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Sıralama"
+                    value={sort}
+                    onChange={(e) => {
+                      sortBy(e.target.value);
+                      setPage(0);
+                    }}
+                  >
+                    <option value="new">En yeni</option>
+                    <option value="old">En eski</option>
+                    <option value="title">A–Z</option>
+                  </select>
+                </div>
+                <div className="moe-admin-list">
+                  {paginate(filtered).map((x) => (
+                    <div key={x.id} className="moe-admin-item">
+                      <img alt="" src={art(x.data.cover)} />
+                      <div>
+                        <strong>{x.data.title}</strong>
+                        <small>
+                          {x.data.format || x.kind} · {x.data.state || "Taslak"}
+                        </small>
+                      </div>
+                      <button onClick={() => editItem(x)}>Düzenle</button>
+                      <button
+                        disabled={
+                          busy ||
+                          (formatLabel(x.data.format) === "Light Novel" &&
+                            x.data.state !== "Yayında")
+                        }
+                        onClick={() =>
+                          run("item", {
+                            id: x.id,
+                            kind: tab,
+                            data: {
+                              ...x.data,
+                              state:
+                                x.data.state === "Yayında"
+                                  ? "Taslak"
+                                  : "Yayında",
+                            },
+                          })
+                        }
+                      >
+                        {x.data.state === "Yayında"
+                          ? "Yayından kaldır"
+                          : "Yayımla"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {!filtered.length && (
+                  <p className="moe-admin-empty">Kayıt bulunamadı.</p>
+                )}
+                {pagination(filtered.length)}
+                {items.length === 1000 && <p>Son 1.000 kayıt gösteriliyor.</p>}
+              </section>
+            )}
+            {(setting || editing) && (
+              <section className="moe-admin-panel">
+                <div className="moe-admin-panel-head">
+                  <h3>
+                    {setting
+                      ? "Ayarlar"
+                      : items.some((x) => x.id === id)
+                        ? "Kaydı düzenle"
+                        : "Yeni kayıt"}
+                  </h3>
+                  {!setting && (
+                    <button onClick={() => setEditing(false)}>Kapat</button>
+                  )}
+                </div>
+                <form
+                  className="moe-admin-formgrid"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (setting) {
+                      const data = Object.fromEntries(
+                        [
+                          ...Object.keys(fields[tab]),
+                          ...(tab === "gorunum" ? ["sections", "hidden"] : []),
+                        ].map((k) => [k, d[k] || ""]),
+                      );
+                      run(tab === "settings" ? "settings" : "appearance", {
+                        data,
+                      });
+                    } else {
+                      if (!editExisting && all.some((x) => x.id === id)) {
+                        msg(
+                          "Bu kısa ad zaten kullanılıyor. Kaydı açarak düzenle.",
+                        );
+                        return;
                       }
-                    />
-                    {sections[n]}
-                    <button
-                      disabled={!i}
-                      type="button"
-                      onClick={() => {
-                        order.splice(i, 1);
-                        order.splice(i - 1, 0, n);
-                        put("sections", order.join(","));
-                      }}
-                    >
-                      ↑
-                    </button>
-                  </div>
-                ))}
-              {!setting && input("state", "Yayın durumu")}
-              {d.state === "Zamanlı" && input("date", "Yerel yayın tarihi")}
-              <button disabled={busy} className="btn">
-                Kaydet
-              </button>
-              {items.some((x) => x.id === id) && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    confirm("Kayıt silinsin mi?") &&
-                    run("remove", { kind: tab, id })
-                  }
+                      run("item", {
+                        id,
+                        kind: tab,
+                        data: {
+                          ...d,
+                          ...(tab === "manga" &&
+                          formatLabel(d.format) === "Light Novel"
+                            ? { state: "Taslak" }
+                            : {}),
+                          date: d.date ? new Date(d.date).toISOString() : "",
+                        },
+                      });
+                    }
+                  }}
                 >
-                  Sil
-                </button>
-              )}
-            </form>
+                  {!setting && (
+                    <>
+                      <label>
+                        Kısa ad
+                        <input
+                          pattern="[a-z0-9-]+"
+                          placeholder="ornek-seri"
+                          required
+                          value={id}
+                          readOnly={editExisting}
+                          onChange={(e) => key(e.target.value)}
+                        />
+                      </label>
+                      {input("title", "Türkçe başlık")}
+                      {input("cover", "Kapak URL")}
+                      {input("description", "Türkçe açıklama")}
+                    </>
+                  )}
+                  {Object.entries(fields[tab]).map(([k, label]) =>
+                    input(k, label),
+                  )}
+                  {tab === "manga" &&
+                    formatLabel(d.format) === "Light Novel" && (
+                      <p className="moe-admin-span">
+                        Light Novel için metin okuyucusu henüz desteklenmiyor.
+                        Bu kayıt yalnızca taslak olarak saklanabilir.
+                      </p>
+                    )}
+                  {tab === "haber" && (
+                    <div className="row">
+                      {[
+                        ["Kalın", "**metin**"],
+                        ["Başlık", "## Başlık"],
+                        ["Görsel", "![açıklama](https://)"],
+                        ["Bağlantı", "[metin](https://)"],
+                      ].map(([l, v]) => (
+                        <button
+                          type="button"
+                          className="chip"
+                          key={l}
+                          onClick={() =>
+                            put("body", (d.body || "") + "\n\n" + v)
+                          }
+                        >
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tab === "gorunum" &&
+                    order.map((n, i) => (
+                      <div key={n} className="row">
+                        <input
+                          type="checkbox"
+                          checked={!hidden.includes(String(n))}
+                          onChange={(e) =>
+                            put(
+                              "hidden",
+                              (e.target.checked
+                                ? hidden.filter((x) => x !== String(n))
+                                : [...hidden, String(n)]
+                              ).join(","),
+                            )
+                          }
+                        />
+                        {sections[n]}
+                        <button
+                          disabled={!i}
+                          type="button"
+                          onClick={() => {
+                            order.splice(i, 1);
+                            order.splice(i - 1, 0, n);
+                            put("sections", order.join(","));
+                          }}
+                        >
+                          ↑
+                        </button>
+                      </div>
+                    ))}
+                  {!setting &&
+                    (tab === "manga" &&
+                    formatLabel(d.format) === "Light Novel" ? (
+                      <label>
+                        Yayın durumu
+                        <select
+                          value="Taslak"
+                          onChange={() => put("state", "Taslak")}
+                        >
+                          <option>Taslak</option>
+                        </select>
+                      </label>
+                    ) : (
+                      input("state", "Yayın durumu")
+                    ))}
+                  {d.state === "Zamanlı" && input("date", "Yerel yayın tarihi")}
+                  <button disabled={busy} className="btn">
+                    Kaydet
+                  </button>
+                  {items.some((x) => x.id === id) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        confirm("Kayıt silinsin mi?") &&
+                        run("remove", { kind: tab, id })
+                      }
+                    >
+                      Sil
+                    </button>
+                  )}
+                </form>
+              </section>
+            )}
           </>
         )}
-        {["moderasyon", "basvuru"].includes(tab) &&
-          rows.activity
-            ?.filter((x) => (x.kind === "application") === (tab === "basvuru"))
-            .map((a) => (
+        {tab === "moderasyon" && <CommunityModeration />}
+        {["moderasyon", "basvuru"].includes(tab) && (
+          <section className="moe-admin-panel">
+            <h3>
+              {tab === "basvuru" ? "Başvurular" : "Eski topluluk kayıtları"}
+            </h3>
+            <input
+              value={activityQuery}
+              placeholder="Kayıtlarda ara"
+              onChange={(e) => {
+                setActivityQuery(e.target.value);
+                setActivityPage(0);
+              }}
+            />
+            {paginate(activityRows, activityPage).map((a) => (
               <div className="panel" key={String(a.id)}>
-                {String(a.kind)} · {String(a.subject)} · {String(a.body)}
+                <small>
+                  {String(a.kind)} · {String(a.subject)} ·{" "}
+                  {String(a.created_at || "")}
+                </small>
+                <p>{String(a.body)}</p>
                 {tab === "moderasyon" && (
-                  <div className="row">
+                  <div className="moe-admin-toolbar">
                     <button
                       onClick={() =>
                         run("moderate", {
@@ -489,16 +927,31 @@ export default function Admin({
                 )}
               </div>
             ))}
-        {tab === "kayit" &&
-          rows.audit
-            ?.slice()
-            .reverse()
-            .map((x) => (
+            {!activityRows.length && <p>Kayıt bulunamadı.</p>}
+            {pagination(activityRows.length, activityPage, setActivityPage)}
+          </section>
+        )}
+        {tab === "kayit" && (
+          <section className="moe-admin-panel">
+            <h3>İşlem kayıtları</h3>
+            <input
+              placeholder="İşlem veya kaynak ara"
+              value={filter}
+              onChange={(e) => {
+                filterBy(e.target.value);
+                setPage(0);
+              }}
+            />
+            {paginate(auditRows).map((x) => (
               <p key={String(x.id)}>
                 {String(x.created_at)} · {String(x.actor)} · {String(x.action)}{" "}
                 · {String(x.resource)}
               </p>
             ))}
+            {!auditRows.length && <p>Kayıt bulunamadı.</p>}
+            {pagination(auditRows.length)}
+          </section>
+        )}
         {tab === "owner" &&
           rows.roles
             ?.filter((r) => !["Üye", "Kurucu"].includes(String(r.name)))
@@ -526,58 +979,87 @@ export default function Admin({
                 ))}
               </div>
             ))}
-        {["owner", "moderasyon", "magaza", "bildirim"].includes(tab) &&
-          (rows.members || s.people).map((p) => (
-            <div className="entry" key={String(p.id)}>
-              {String(p.username)} · {String(p.role)}
-              {tab === "owner" && p.role !== "Kurucu" && (
-                <>
-                  <select
-                    value={String(p.role)}
-                    onChange={(e) =>
-                      run("role", { id: p.id, role: e.target.value })
+        {["owner", "moderasyon", "magaza", "bildirim"].includes(tab) && (
+          <section className="moe-admin-panel">
+            <h3>Kullanıcılar</h3>
+            <input
+              placeholder="Kullanıcı adı veya rol ara"
+              value={memberQuery}
+              onChange={(e) => {
+                setMemberQuery(e.target.value);
+                setMemberPage(0);
+              }}
+            />
+            {paginate(memberRows, memberPage).map((p) => (
+              <div className="entry" key={String(p.id)}>
+                <div>
+                  <strong>{String(p.username)}</strong>
+                  <p>
+                    {String(p.role)} {p.banned ? "· Yasaklı" : "· Aktif"}
+                  </p>
+                </div>
+                {tab === "owner" && p.role !== "Kurucu" && (
+                  <>
+                    <select
+                      value={String(p.role)}
+                      onChange={(e) =>
+                        run("role", { id: p.id, role: e.target.value })
+                      }
+                    >
+                      {rows.roles
+                        ?.filter((x) => x.name !== "Kurucu")
+                        .map((x) => (
+                          <option key={String(x.name)}>{String(x.name)}</option>
+                        ))}
+                    </select>
+                    <button
+                      onClick={() => {
+                        const badge = prompt("Rozet");
+                        if (badge !== null) run("badge", { id: p.id, badge });
+                      }}
+                    >
+                      Rozet
+                    </button>
+                  </>
+                )}
+                {tab === "moderasyon" &&
+                  (s.access.includes("owner")
+                    ? p.role !== "Kurucu"
+                    : p.role === "Üye") && (
+                    <button
+                      onClick={() =>
+                        run("ban", { id: p.id, banned: !p.banned })
+                      }
+                    >
+                      {p.banned ? "Yasağı kaldır" : "Yasakla"}
+                    </button>
+                  )}
+                {tab === "magaza" && (
+                  <button
+                    disabled={
+                      !items.some((x) => x.id === id && x.kind === "magaza")
                     }
+                    onClick={() => run("give", { id: p.id, item: id })}
                   >
-                    {rows.roles
-                      ?.filter((x) => x.name !== "Kurucu")
-                      .map((x) => (
-                        <option key={String(x.name)}>{String(x.name)}</option>
-                      ))}
-                  </select>
+                    Seçili ürünü hediye et
+                  </button>
+                )}
+                {tab === "bildirim" && (
                   <button
                     onClick={() => {
-                      const badge = prompt("Rozet");
-                      if (badge !== null) run("badge", { id: p.id, badge });
+                      const body = prompt("Mesaj");
+                      if (body) run("alert", { id: p.id, body });
                     }}
                   >
-                    Rozet
+                    Gönder
                   </button>
-                </>
-              )}
-              {tab === "moderasyon" && p.role !== "Kurucu" && (
-                <button
-                  onClick={() => run("ban", { id: p.id, banned: !p.banned })}
-                >
-                  {p.banned ? "Yasağı kaldır" : "Yasakla"}
-                </button>
-              )}
-              {tab === "magaza" && (
-                <button onClick={() => run("give", { id: p.id, item: id })}>
-                  Seçili ürünü hediye et
-                </button>
-              )}
-              {tab === "bildirim" && (
-                <button
-                  onClick={() => {
-                    const body = prompt("Mesaj");
-                    if (body) run("alert", { id: p.id, body });
-                  }}
-                >
-                  Gönder
-                </button>
-              )}
-            </div>
-          ))}
+                )}
+              </div>
+            ))}
+            {!memberRows.length && <p>Kullanıcı bulunamadı.</p>}
+            {pagination(memberRows.length, memberPage, setMemberPage)}
+          </section>
+        )}
       </div>
     </div>
   );

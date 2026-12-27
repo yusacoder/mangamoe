@@ -243,20 +243,21 @@ const cachedMetrics = publicCache(
 );
 export async function algorithmData(cfg: Fields) {
   const config = parseAlgorithm(cfg.algorithm) || DEFAULT_ALGORITHM;
-  const rows = await publicCache(
-    "algorithm:" + config.trendHours + ":" + config.popularityDays,
+  return publicCache(
+    "algorithm-ranking:" + JSON.stringify(config),
     ref || "",
-    async () =>
-      check(
+    async () => {
+      const rows = check(
         await db().rpc("algorithm_summary", {
           p_hours: config.trendHours,
           p_days: config.popularityDays,
         }),
-      ) as AlgorithmRow[],
+      ) as AlgorithmRow[];
+      return { settings: config, ...rankAlgorithm(rows, config) };
+    },
     [publicTags.algorithm],
     300,
   )();
-  return { settings: config, ...rankAlgorithm(rows, config) };
 }
 export async function loadState(
   page: string,

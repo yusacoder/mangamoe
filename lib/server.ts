@@ -13,7 +13,7 @@ import {
   type Activity,
   type Panel,
 } from "./model";
-import { localState, storyPages } from "./stories";
+import { offlineState, offlinePanels } from "./stories";
 import { createHmac } from "node:crypto";
 const env = process.env;
 const ref = env.MOE_PROJECT_REF,
@@ -93,7 +93,7 @@ export const identity = cache(
       p = check(
         await d
           .from("members")
-          .select("id,username,role,profile,banned")
+          .select("id,username,role,profile,banned,created_at")
           .eq("id", user.id)
           .single(),
       ) as Person;
@@ -153,7 +153,7 @@ export const settings = cache(async (): Promise<Fields> =>
   active ? check(await db().from("settings").select("data").single()).data : {},
 );
 export const content = cache(async () => {
-  if (!active) return localState().items;
+  if (!active) return offlineState(env).items;
   return check(
     await db()
       .from("items")
@@ -166,9 +166,8 @@ export const content = cache(async () => {
 export async function loadState(
   page: string,
   id: string,
-  chapter: string,
 ): Promise<State> {
-  if (!active) return localState();
+  if (!active) return offlineState(env);
   const { user, access } = await identity(),
     d = db(),
     me = user?.id;
@@ -191,13 +190,16 @@ export async function loadState(
       "talepler",
       "yonetim",
     ].includes(page)
-      ? d.from("members").select("id,username,role,profile").eq("banned", false)
+      ? d
+          .from("members")
+          .select("id,username,role,profile,created_at")
+          .eq("banned", false)
       : Promise.resolve({ data: [], error: null }),
   ]);
-  const books = new Set(items.map((i) => i.id)),
+  const itemById = new Map(items.map((i) => [i.id, i])),
     trend: State["trend"] = {};
   for (const m of check(metrics)) {
-    const i = items.find((i) => i.id === m.id);
+    const i = itemById.get(m.id);
     if (i) {
       Object.assign(i, { views: m.views, stars: m.stars, fans: m.fans });
       trend[i.id] = [m.daily, m.weekly];
@@ -211,7 +213,7 @@ export async function loadState(
     user,
     access,
     trend,
-    chapters: check(chapters).filter((c) => books.has(c.book)),
+    chapters: check(chapters).filter((c) => itemById.has(c.book)),
     people: check(profiles).map((p) => ({
       ...p,
       profile: p.profile.private === "Evet" && p.id !== me ? {} : p.profile,
@@ -248,7 +250,7 @@ export async function loadState(
         .eq("member", me)
         .order("created_at", { ascending: false })
         .limit(80),
-      page === "profil" && !id
+      page === "profil" && (!id || id === user?.username)
         ? d.from("mal").select("list").eq("member", me).maybeSingle()
         : Promise.resolve({ data: null }),
       d.from("gifts").select("item").eq("member", me),
@@ -265,6 +267,37 @@ export async function loadState(
       s.user.profile.owned = check(gifts)
         .map((x) => x.item)
         .join(",");
+    // Private reading and activity statistics are never attached to a public
+    // profile response for somebody else. Counts use database totals.
+    if (page === "profil" && (!id || id === user?.username)) {
+      const [baseStats, comments, reviews] = await Promise.all([
+        d.rpc("profile_read_stats", { member_id: me }),
+        d
+          .from("chapter_comments")
+          .select("id,chapter,body,spoiler,created_at", { count: "exact" })
+          .eq("member", me)
+          .eq("hidden", false)
+          .eq("deleted", false)
+          .order("created_at", { ascending: false })
+          .limit(100),
+        d
+          .from("manga_reviews")
+          .select("id,book,body,stars,created_at,updated_at", {
+            count: "exact",
+          })
+          .eq("member", me)
+          .eq("hidden", false)
+          .order("updated_at", { ascending: false })
+          .limit(100),
+      ]);
+      s.profileStats = {
+        ...check(baseStats),
+        comments: comments.count ?? 0,
+        reviews: reviews.count ?? 0,
+      };
+      s.profileComments = check(comments);
+      s.profileReviews = check(reviews);
+    }
   }
   if (
     ["manga", "haberler", "oku", "talepler", "profil", "ekip"].includes(page)
@@ -290,7 +323,7 @@ export async function loadState(
           !blocked.has(a.member) &&
           (a.kind === "block"
             ? a.member === me
-            : a.kind !== "comment" || a.subject === (chapter || id)),
+            : a.kind !== "comment" || (page === "haberler" && a.subject === id && itemById.get(id)?.kind === "haber")),
       )
       .map((a) => ({
         ...a,
@@ -300,7 +333,7 @@ export async function loadState(
   return s;
 }
 export async function panels(book: string, cid: string): Promise<Panel[]> {
-  if (!active) return storyPages(book);
+  if (!active) return offlinePanels(env, book, cid);
   const { user } = await identity();
   if ((await settings()).members === "Evet" && !user) return [];
   const d = db(),

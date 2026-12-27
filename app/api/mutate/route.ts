@@ -11,6 +11,8 @@ import {
 } from "@/lib/server";
 import { fields, post, slug, str } from "@/lib/http";
 import { shelves, permissions, canPublish } from "@/lib/model";
+import { normalizeCatalog, formatLabel } from "@/lib/catalog";
+import { parseHeroSlides } from "@/lib/hero";
 const uuid = z.uuid();
 export const POST = post(async (v) => {
   const op = str.parse(v.op),
@@ -115,13 +117,11 @@ export const POST = post(async (v) => {
       .throwOnError();
     return;
   }
-  if (op === "shelf" || op === "stars") {
+  if (op === "stars") throw Error("forbidden");
+  if (op === "shelf") {
     const book = slug.parse(v.id);
     await publicItem(book);
-    const change =
-      op === "stars"
-        ? { stars: z.int().min(1).max(5).parse(v.stars) }
-        : { status: v.status ? z.enum(shelves).parse(v.status) : null };
+    const change = { status: v.status ? z.enum(shelves).parse(v.status) : null };
     await d
       .from("shelf")
       .upsert({ member, book, ...change })
@@ -131,15 +131,10 @@ export const POST = post(async (v) => {
   if (op === "profile") {
     const data = fields.parse(v.data);
     const profile = Object.fromEntries(
-      [
-        "avatar",
-        "banner",
-        "bio",
-        "social",
-        "private",
-        "frame",
-        "bannerItem",
-      ].map((k) => [k, (data[k] || "").slice(0, 600)]),
+      ["bio", "social", "private", "frame", "bannerItem"].map((k) => [
+        k,
+        (data[k] || "").slice(0, 600),
+      ]),
     );
     for (const selected of [profile.frame, profile.bannerItem])
       if (selected)
@@ -151,11 +146,15 @@ export const POST = post(async (v) => {
             .eq("item", selected)
             .single(),
         );
-    await d
-      .from("members")
-      .update({ profile: { ...profile, badge: user.profile.badge } })
-      .eq("id", member)
-      .throwOnError();
+    if (
+      !check(
+        await d.rpc("save_profile_details", {
+          member_id: member,
+          changes: profile,
+        }),
+      )
+    )
+      throw Error("forbidden");
     return;
   }
   if (op === "deleteSelf") {
@@ -222,7 +221,11 @@ export const POST = post(async (v) => {
       (kind === "request" && subject !== "talepler")
     )
       throw Error("forbidden");
-    if (kind === "comment") await publicDiscussion(subject);
+    if (kind === "comment") {
+      // Manga and chapter feedback use the separate moderated API.
+      const news = await d.from("items").select("id").eq("id",slug.parse(subject)).eq("kind","haber").lte("publish_at",now).maybeSingle();
+      if(news.error || !news.data) throw Error("forbidden");
+    }
     const notify = new Set<string>();
     if (["vote", "like", "follow", "block"].includes(kind)) {
       const existing = await d
@@ -352,7 +355,7 @@ export const POST = post(async (v) => {
     slug.parse(id);
     const existing = await d
       .from("items")
-      .select("kind")
+      .select("kind,data")
       .eq("id", id)
       .maybeSingle();
     if (existing.error || (existing.data && existing.data.kind !== kind))
@@ -361,8 +364,20 @@ export const POST = post(async (v) => {
       await d.from("items").delete().match({ id, kind }).throwOnError();
       return;
     }
-    const data = fields.parse(v.data);
+    const submitted = fields.parse(v.data);
+    const data =
+      kind === "manga"
+        ? normalizeCatalog(submitted, existing.data?.data)
+        : submitted;
+    z.enum(["Taslak", "Zamanlı", "Yayında"]).parse(data.state);
     str.parse(data.title);
+    if (kind === "manga" && data.format === "Light Novel" && existing.data) {
+      const chapters = await d
+        .from("chapters")
+        .select("id", { count: "exact", head: true })
+        .eq("book", id);
+      if (chapters.error || chapters.count) throw Error("unsupported-reader");
+    }
     if (data.mal_id && !/^\d{1,10}$/.test(data.mal_id)) throw Error();
     const row = { kind, data, publish_at: canPublish(data.state, data.date) };
     if (existing.data)
@@ -375,6 +390,16 @@ export const POST = post(async (v) => {
   } else if (op === "chapter") {
     const files = z.array(str).min(1).max(500).parse(v.files);
     const data = fields.parse(v.data);
+    const target = check(
+      await d
+        .from("items")
+        .select("data")
+        .eq("kind", "manga")
+        .eq("id", slug.parse(data.book))
+        .single(),
+    );
+    if (formatLabel(target.data.format) === "Light Novel")
+      throw Error("unsupported-reader");
     check(
       await d.rpc("save_chapter", {
         book_id: slug.parse(data.book),
@@ -402,10 +427,38 @@ export const POST = post(async (v) => {
             "nav",
             "genres",
             "categories",
+            "heroSlides",
           ].includes(k),
       )
     )
       throw Error();
+    if (Object.hasOwn(data, "heroSlides")) {
+      const slides = parseHeroSlides(data.heroSlides);
+      if (!slides) throw Error("invalid-slider");
+      const books = [...new Set(slides.map((s) => s.book).filter(Boolean))];
+      if (books.length) {
+        const result = check(
+          await d
+            .from("items")
+            .select("id,publish_at")
+            .eq("kind", "manga")
+            .in("id", books),
+        );
+        if (
+          result.length !== books.length ||
+          slides.some(
+            (s) =>
+              s.enabled &&
+              s.book &&
+              !result.some(
+                (b) => b.id === s.book && b.publish_at && b.publish_at <= now,
+              ),
+          )
+        )
+          throw Error("invalid-slider-target");
+      }
+      data.heroSlides = JSON.stringify(slides);
+    }
     await d
       .from("settings")
       .update({ data: { ...(await settings()), ...data } })

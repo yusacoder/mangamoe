@@ -11,6 +11,9 @@ import {
   Flag,
   ArrowLeft,
   X,
+  MessageSquare,
+  RefreshCw,
+  Share2,
 } from "lucide-react";
 import {
   link,
@@ -21,7 +24,8 @@ import {
   type Panel,
 } from "@/lib/model";
 import { local, save, send } from "@/lib/client";
-import Community from "./Community";
+import { ChapterComments } from "./CommunityFeedback";
+import styles from "./Reader.module.css";
 const modes = ["Dikey", "Tek sayfa", "Çift sayfa", "Webtoon"];
 export default function Reader({
   state: s,
@@ -34,14 +38,14 @@ export default function Reader({
   cid: string;
   pages: Panel[];
 }) {
-  const chapters = s.chapters.filter((x) => x.book === book.id),
+  const chapters = s.chapters.filter((x) => x.book === book.id).sort((a,b)=>a.num-b.num),
     ci = chapters.findIndex((x) => x.id === cid),
     last = pages.length - 1;
   const router = useRouter(),
-    web = book.data.format === "Manhwa",
+    web = book.data.direction === "Dikey" || (!book.data.direction && ["Manhwa", "Webtoon", "Manhua"].includes(book.data.format)),
     initial = {
       mode: web ? 3 : 0,
-      rtl: book.data.format === "Manga",
+      rtl: book.data.direction ? book.data.direction === "Sağdan sola" : ["Manga", "One-shot", "Doujinshi"].includes(book.data.format),
       fit: "Genişlik",
       gap: 10,
       color: "#08090c",
@@ -176,7 +180,7 @@ export default function Reader({
       window.removeEventListener("pagehide", sync);
     };
   }, [ready, page, marked, persist, last, step]);
-  useEffect(() => () => persist(true), [persist]);
+  useEffect(() => () => { if (ready) persist(true); }, [persist, ready]);
   function scroll() {
     if (!vertical || !ready) return;
     const a = area.current!,
@@ -209,12 +213,13 @@ export default function Reader({
   }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).matches("input,textarea,select")) return;
+      if ((e.target as HTMLElement).matches("input,textarea,select,button,[contenteditable=true]")) return;
       if (e.key === "Escape") {
         toggle(false);
         show(true);
         discuss(false);
       }
+      if (drawer || comments) return;
       if (e.key.toLowerCase() === "f") full();
       const dir = (
         {
@@ -231,7 +236,7 @@ export default function Reader({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [opts.rtl, jump, page, step, full]);
+  }, [opts.rtl, jump, page, step, full, drawer, comments]);
   const change = (part: Partial<typeof opts>) => config({ ...opts, ...part });
   const go = (n: number) => {
     const c = chapters[n];
@@ -250,12 +255,12 @@ export default function Reader({
     }
   }
   return (
-    <div className="reader" style={{ background: opts.color }}>
+    <div className={"reader " + styles.reader} style={{ background: opts.color }}>
       <div
         className="canvas"
         ref={area}
         onScroll={scroll}
-        onClick={click}
+        onClick={(e) => { if (!(e.target as HTMLElement).closest("button,a,input,select")) click(); }}
         onWheel={(e) => {
           if (e.ctrlKey || e.altKey) scale(zoom - e.deltaY / 350);
         }}
@@ -303,19 +308,7 @@ export default function Reader({
                 data-idx={i}
                 style={{ flex: vertical ? "none" : 1 }}
               >
-                <img
-                  src={p.src}
-                  alt={"Sayfa " + (i + 1)}
-                  width={p.width}
-                  height={p.height}
-                  loading={Math.abs(i - page) < 3 ? "eager" : "lazy"}
-                  decoding="async"
-                  style={{
-                    width: opts.fit === "Orijinal" ? "auto" : "100%",
-                    maxHeight:
-                      opts.fit === "Ekran" ? "calc(100dvh - 130px)" : undefined,
-                  }}
-                />
+                <PageImage panel={p} index={i} eager={Math.abs(i - page) < 3} fit={opts.fit} />
                 {p.text && <figcaption>{p.text}</figcaption>}
               </figure>
             ) : null,
@@ -325,13 +318,14 @@ export default function Reader({
           <img hidden src={pages[page + step].src} alt="" />
         )}
       </div>
+      {!tools && <button aria-label="Okuma araçlarını göster" className={styles.restore} onClick={()=>show(true)}><Settings2 size={20}/></button>}
       {tools && (
         <>
           <div className="readtop">
             <Link href={link(book)} aria-label="Seriye dön">
               <ArrowLeft />
             </Link>
-            <strong>{book.data.title}</strong>
+            <strong title={book.data.title}>{book.data.title}</strong>
             <select
               aria-label="Bölüm"
               value={cid}
@@ -345,6 +339,7 @@ export default function Reader({
             </select>
             <button
               aria-label="Yer imi"
+              aria-pressed={marked.includes(page)}
               className={marked.includes(page) ? "active" : ""}
               onClick={() =>
                 mark(
@@ -356,6 +351,7 @@ export default function Reader({
             >
               <Bookmark />
             </button>
+            <button aria-label="Bölüm yorumları" onClick={()=>{toggle(false);discuss(true)}}><MessageSquare size={20}/></button>
             <button aria-label="Tam ekran" onClick={full}>
               <Maximize />
             </button>
@@ -372,7 +368,7 @@ export default function Reader({
               disabled={page === 0}
               onClick={() => jump(page - step)}
             >
-              <ChevronLeft />
+              {opts.rtl && !vertical ? <ChevronRight /> : <ChevronLeft />}
             </button>
             <input
               aria-label="Sayfa"
@@ -390,7 +386,7 @@ export default function Reader({
               disabled={page + step > last}
               onClick={() => jump(page + step)}
             >
-              <ChevronRight />
+              {opts.rtl && !vertical ? <ChevronLeft /> : <ChevronRight />}
             </button>
             <button
               disabled={ci === chapters.length - 1}
@@ -402,10 +398,10 @@ export default function Reader({
         </>
       )}
       {drawer && (
-        <aside className="options">
+        <aside className={"options "+styles.options} aria-label="Okuma ayarları">
           <div className="head">
             <h2>Okuma ayarları</h2>
-            <button onClick={() => toggle(false)}>
+            <button aria-label="Okuma ayarlarını kapat" onClick={() => toggle(false)}>
               <X />
             </button>
           </div>
@@ -482,6 +478,7 @@ export default function Reader({
           >
             Bölüm yorumları
           </button>
+          <button onClick={async()=>{ try {const url=location.origin + location.pathname;if(navigator.share) await navigator.share({url});else {await navigator.clipboard.writeText(url);msg("Bölüm bağlantısı kopyalandı.");}}catch{ msg("Paylaşım iptal edildi.");}}}><Share2/> Bölümü paylaş</button>
           <button
             disabled={!s.user}
             onClick={() => {
@@ -503,9 +500,9 @@ export default function Reader({
         </aside>
       )}
       {comments && (
-        <aside className="options">
-          <button onClick={() => discuss(false)}>Kapat</button>
-          <Community s={s} subject={cid} notify={msg} />
+        <aside className={"options "+styles.comments} aria-label="Bölüm yorumları">
+          <div className="head"><h2>Bölüm yorumları</h2><button aria-label="Yorumları kapat" onClick={() => discuss(false)}><X/></button></div>
+          <ChapterComments chapter={cid} user={s.user} />
         </aside>
       )}
       {notice && (
@@ -515,4 +512,16 @@ export default function Reader({
       )}
     </div>
   );
+}
+
+
+function PageImage({panel,index,eager,fit}: {panel:Panel;index:number;eager:boolean;fit:string}) {
+  const [status,setStatus]=useState<"loading"|"loaded"|"error">("loading");
+  const [attempt,retry]=useState(0);
+  const ratio=panel.width>0&&panel.height>0?panel.width/panel.height:2/3;
+  return <div className={styles.image} style={{aspectRatio:ratio,maxHeight:fit==="Ekran"?"calc(100dvh - 155px)":undefined}} aria-busy={status==="loading"}>
+    {status==="loading" && <div className={styles.placeholder} role="status">Sayfa {index+1} yükleniyor…</div>}
+    {status==="error" && <div className={styles.placeholder} role="alert"><p>Sayfa {index+1} yüklenemedi.</p><button onClick={()=>{setStatus("loading");retry(n=>n+1)}}><RefreshCw size={17}/> Tekrar dene</button></div>}
+    {status!=="error" && <img key={attempt} src={panel.src} alt={"Sayfa "+(index+1)} width={panel.width} height={panel.height} loading={eager?"eager":"lazy"} decoding="async" onLoad={()=>setStatus("loaded")} onError={()=>setStatus("error")} style={{width:fit==="Orijinal"?"auto":"100%",maxHeight:fit==="Ekran"?"calc(100dvh - 155px)":undefined,visibility:status==="loaded"?"visible":"hidden"}} />}
+  </div>;
 }

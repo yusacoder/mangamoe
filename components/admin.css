@@ -1,0 +1,500 @@
+.moe-admin {
+  display: grid;
+  grid-template-columns: 246px minmax(0, 1fr);
+  gap: 24px;
+  min-width: 0;
+  align-items: start;
+  max-width: 1600px;
+  margin: auto;
+  font-size: 14px;
+  color: #efeff2;
+}
+.moe-admin * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.moe-admin-sidebar {
+  position: sticky;
+  top: 92px;
+  padding: 18px 14px;
+  border: 1px solid #ffffff13;
+  border-radius: 15px;
+  background: #111116;
+  max-height: calc(100dvh - 110px);
+  overflow: auto;
+}
+.moe-admin-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 6px 18px;
+  border-bottom: 1px solid #ffffff12;
+  margin-bottom: 12px;
+}
+.moe-admin-brand img {
+  width: 59px;
+  max-height: 36px;
+  object-fit: contain;
+}
+.moe-admin-brand span,
+.moe-admin-navgroup > span,
+.moe-admin-top > div > span,
+.moe-admin-welcome small {
+  font-size: 10px;
+  font-weight: 700;
+  color: #acabb4;
+  letter-spacing: 0.13em;
+}
+.moe-admin-search {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: #1b1b22;
+  border: 1px solid #ffffff12;
+  border-radius: 7px;
+  padding: 0 9px;
+  margin: 10px 0;
+  max-width: 100%;
+}
+.moe-admin-search input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  margin: 0;
+}
+.moe-admin-navgroup {
+  margin: 20px 0 12px;
+  display: grid;
+  gap: 4px;
+}
+.moe-admin-navgroup > span {
+  padding: 0 9px 6px;
+}
+.moe-admin button,
+.moe-admin .moe-admin-back {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font: inherit;
+  line-height: 1.4;
+  border: 1px solid #ffffff17;
+  color: #e7e7ea;
+  background: #202027;
+  border-radius: 8px;
+  padding: 9px 13px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.moe-admin button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.moe-admin button.active,
+.moe-admin button:hover:not(:disabled) {
+  background: #a4232929;
+  border-color: #db434b77;
+  color: #fff;
+}
+.moe-admin .btn {
+  background: #c93038;
+  border-color: #d3494e;
+  color: #fff;
+  font-weight: 700;
+}
+.moe-admin-navgroup button {
+  border-color: transparent;
+  background: transparent;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding: 11px 9px;
+}
+.moe-admin-navgroup button svg {
+  flex: 0 0 18px;
+  color: #9e9ea7;
+}
+.moe-admin-navgroup button.active svg {
+  color: #f46b71;
+}
+.moe-admin-back {
+  width: 100%;
+  margin: 12px 0 0;
+  text-decoration: none;
+}
+.moe-admin-nav-toggle {
+  display: none !important;
+}
+.moe-admin-main {
+  display: grid;
+  gap: 18px;
+}
+.moe-admin-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0 9px;
+  border-bottom: 1px solid #ffffff12;
+}
+.moe-admin-top h2 {
+  font-size: clamp(20px, 2.2vw, 32px);
+  margin: 5px 0;
+  font-weight: 750;
+  line-height: 1.17;
+}
+.moe-admin-account {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+.moe-admin-account a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  position: relative;
+  text-decoration: none;
+}
+.moe-admin-account b {
+  font-size: 10px;
+  background: #c93038;
+  border-radius: 20px;
+  position: absolute;
+  right: -7px;
+  top: -8px;
+  padding: 2px 4px;
+}
+.moe-admin-account img {
+  height: 34px;
+  width: 34px;
+  object-fit: cover;
+  border-radius: 50%;
+  background: #24242b;
+}
+.moe-admin-account small {
+  display: block;
+  color: #a6a4ad;
+  font-size: 11px;
+}
+.moe-admin-welcome {
+  background: linear-gradient(115deg, #2c161b, #19191f 70%);
+  padding: 24px;
+  border: 1px solid #b8313b30;
+  border-radius: 13px;
+}
+.moe-admin h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  line-height: 1.3;
+}
+.moe-admin-welcome h3 {
+  font-size: 27px;
+  margin-top: 10px;
+}
+.moe-admin p {
+  color: #adaeb8;
+  line-height: 1.55;
+  margin: 8px 0;
+}
+.moe-admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 12px;
+}
+.moe-admin-stats > div {
+  background: #17171d;
+  border: 1px solid #ffffff13;
+  border-radius: 11px;
+  padding: 17px;
+  display: grid;
+  gap: 10px;
+}
+.moe-admin-stats span,
+.moe-admin-stats small {
+  color: #afafbb;
+  font-size: 12px;
+}
+.moe-admin-stats strong {
+  font-size: 27px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.17;
+}
+.moe-admin-panel {
+  background: #141419;
+  border: 1px solid #ffffff13;
+  border-radius: 12px;
+  padding: 18px;
+  display: grid;
+  gap: 13px;
+  overflow-wrap: anywhere;
+}
+.moe-admin-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.moe-admin-panel-head h3 {
+  margin: 0;
+}
+.moe-admin-toolbar,
+.moe-admin-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.moe-admin form,
+.moe-admin label {
+  max-width: 100%;
+  min-width: 0;
+}
+.moe-admin label:not(.moe-admin-inline) {
+  display: grid;
+  gap: 6px;
+  color: #c4c4ce;
+  font-size: 13px;
+}
+.moe-admin input:not([type="checkbox"]),
+.moe-admin textarea,
+.moe-admin select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: #eee;
+  background: #1b1b22;
+  border: 1px solid #ffffff1b;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0;
+}
+.moe-admin input[type="checkbox"] {
+  width: 16px;
+  accent-color: #d43b42;
+}
+.moe-admin input[type="range"] {
+  padding: 0;
+  accent-color: #d43b42;
+}
+.moe-admin input:focus,
+.moe-admin select:focus,
+.moe-admin textarea:focus {
+  outline: 2px solid #d43b4277;
+  outline-offset: 1px;
+}
+.moe-admin select {
+  max-width: 100%;
+  color-scheme: dark;
+}
+.moe-admin textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+.moe-admin-toolbar > input {
+  flex: 1 1 170px;
+}
+.moe-admin-toolbar > select {
+  width: auto;
+  flex: 0 1 160px;
+}
+.moe-admin-formgrid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+  width: 100%;
+  max-width: none !important;
+}
+.moe-admin-formgrid > .moe-admin-genres,
+.moe-admin-formgrid > .moe-admin-span,
+.moe-admin-formgrid > label:has(textarea) {
+  grid-column: 1/-1;
+}
+.moe-admin-formgrid .moe-admin-genre-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 165px;
+  overflow: auto;
+  margin-top: 8px;
+}
+.moe-admin-list {
+  display: grid;
+}
+.moe-admin-item {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid #ffffff12;
+}
+.moe-admin-item img {
+  width: 44px;
+  height: 57px;
+  border-radius: 5px;
+  object-fit: cover;
+  background: #222;
+}
+.moe-admin-item strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.moe-admin-item small {
+  display: block;
+  color: #a2a2b0;
+  margin-top: 4px;
+}
+.moe-admin-pagination {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  color: #a9a9b4;
+  font-size: 12px;
+}
+.moe-admin-empty {
+  padding: 16px;
+  text-align: center;
+}
+.moe-admin-notice {
+  padding: 10px 14px;
+  background: #211e25;
+  border-left: 3px solid #e64a51;
+  color: #eee !important;
+}
+.moe-admin-preview {
+  display: grid;
+  gap: 12px;
+}
+.moe-admin-hero-image {
+  width: 100%;
+  background: #25252c;
+  border-radius: 9px;
+  overflow: hidden;
+  position: relative;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+.moe-admin-hero-image img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.moe-admin-hero-image > div {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  background: #0009;
+  padding: 10px;
+  font-weight: 700;
+}
+.moe-admin-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.moe-admin .entry,
+.moe-admin .row {
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 940px) {
+  .moe-admin {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .moe-admin-sidebar {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding: 12px;
+  }
+  .moe-admin-brand {
+    display: none;
+  }
+  .moe-admin-nav-toggle {
+    display: flex !important;
+    width: 100%;
+    justify-content: space-between !important;
+  }
+  .moe-admin-nav-content {
+    display: none;
+  }
+  .moe-admin-sidebar.open .moe-admin-nav-content {
+    display: block;
+  }
+  .moe-admin-navgroup {
+    margin: 10px 0;
+  }
+  .moe-admin-top h2 {
+    font-size: 22px;
+  }
+  .moe-admin-account {
+    gap: 8px;
+  }
+}
+@media (max-width: 600px) {
+  .moe-admin-formgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .moe-admin-panel {
+    padding: 13px;
+  }
+  .moe-admin-top {
+    align-items: flex-start;
+  }
+  .moe-admin-account span {
+    display: none;
+  }
+  .moe-admin-item {
+    grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+  .moe-admin-item > div {
+    grid-column: 2/4;
+  }
+  .moe-admin-item button:first-of-type {
+    grid-column: 2;
+  }
+  .moe-admin-item button {
+    padding: 7px 8px;
+    font-size: 11px;
+  }
+  .moe-admin-welcome {
+    padding: 16px;
+  }
+  .moe-admin-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .moe-admin-stats > div {
+    padding: 12px;
+  }
+  .moe-admin-stats strong {
+    font-size: 21px;
+    overflow-wrap: anywhere;
+  }
+}
+.moe-admin label.moe-admin-search {
+  display: flex;
+  padding: 0 9px;
+  align-items: center;
+  gap: 5px;
+}
+.moe-admin label.moe-admin-search input {
+  border: 0;
+  background: transparent;
+  padding: 10px 4px;
+}
+.moe-admin label.moe-admin-search svg {
+  flex: 0 0 16px;
+}

@@ -123,3 +123,26 @@ test("JSON requests reject oversized streamed or non-object payloads", async () 
     /size/,
   );
 });
+
+import { offlineState, offlinePanels } from "../lib/stories.ts";
+test("Disconnected catalog is empty except explicit local fixtures; Vercel is never seeded", () => {
+  for (const env of [
+    {},
+    { MOE_LOCAL_TEST_FIXTURES: "false" },
+    { MOE_LOCAL_TEST_FIXTURES: "true", VERCEL: "1" },
+    { MOE_LOCAL_TEST_FIXTURES: "true", VERCEL_ENV: "production" },
+    { MOE_LOCAL_TEST_FIXTURES: "true", VERCEL_ENV: "preview" },
+  ]) {
+    assert.deepEqual(offlineState(env).items, []);
+    assert.deepEqual(offlineState(env).chapters, []);
+    assert.deepEqual(offlinePanels(env, "kizil-yemin", "kizil-yemin-1"), []);
+  }
+  const env = { MOE_LOCAL_TEST_FIXTURES: "true" };
+  assert.equal(
+    offlineState(env).items.filter((i) => i.kind === "manga").length,
+    6,
+  );
+  assert.equal(offlinePanels(env, "kizil-yemin", "kizil-yemin-1").length, 4);
+  assert.deepEqual(offlinePanels(env, "kizil-yemin", "wrong-chapter"), []);
+  assert.deepEqual(offlinePanels(env, "not-real", "not-real-1"), []);
+});

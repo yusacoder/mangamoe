@@ -207,7 +207,7 @@ export async function loadState(
     items,
     settings: cfg,
     online: true,
-    config: { url, key },
+    config: { url, key, google: env.MOE_GOOGLE_ENABLED === "true" },
     user,
     access,
     trend,

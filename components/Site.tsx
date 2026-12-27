@@ -226,7 +226,8 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                   <img
                     src={art(x.data.cover)}
                     alt=""
-                    loading={i < 6 ? "eager" : "lazy"}
+                    loading={i < 6 && page ? "eager" : "lazy"}
+                    decoding="async"
                   />
                   {mode === "latest" && c && <b>Bölüm {c.num}</b>}
                   {x.data.score && (
@@ -264,15 +265,9 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   function row(title: string, x: Item[], to = "mangalar", mode = "") {
     if (!x.length) return null;
     return (
-      <section key={title}>
-        <div className="head">
-          <h2>{title}</h2>
-          <Link href={"/" + to}>
-            Tümünü Gör <ChevronRight size={17} />
-          </Link>
-        </div>
-        {cards(x, mode, 6)}
-      </section>
+      <MangaRail key={title} title={title} to={to}>
+        {cards(x, mode, x.length)}
+      </MangaRail>
     );
   }
   const ranked = (index: number) =>
@@ -837,6 +832,72 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     </>
   );
 }
+function MangaRail({
+  title,
+  to,
+  children,
+}: {
+  title: string;
+  to: string;
+  children: ReactNode;
+}) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useEffect(() => {
+    const box = viewport.current;
+    if (!box) return;
+    const measure = () => {
+      const left = box.scrollLeft > 2;
+      const right = box.scrollLeft + box.clientWidth < box.scrollWidth - 2;
+      setEdges((old) => old.left === left && old.right === right ? old : { left, right });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    box.addEventListener("scroll", measure, { passive: true });
+    measure();
+    return () => {
+      observer.disconnect();
+      box.removeEventListener("scroll", measure);
+    };
+  }, [children]);
+  function shift(direction: number) {
+    const box = viewport.current;
+    const card = box?.querySelector<HTMLElement>(".card");
+    if (!box || !card) return;
+    const gap = Number.parseFloat(getComputedStyle(card.parentElement!).columnGap) || 0;
+    const step = card.offsetWidth + gap;
+    const count = Math.max(1, Math.floor((box.clientWidth + gap) / step));
+    box.scrollBy({
+      left: direction * count * step,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }
+  return (
+    <section className="manga-rail" aria-label={title}>
+      <div className="head">
+        <h2>{title}</h2>
+        <div className="rail-actions">
+          <div className="rail-arrows">
+            <button disabled={!edges.left} aria-label={title + " önceki kartlar"} onClick={() => shift(-1)}>
+              <ChevronLeft size={20} />
+            </button>
+            <button disabled={!edges.right} aria-label={title + " sonraki kartlar"} onClick={() => shift(1)}>
+              <ChevronRight size={20} />
+            </button>
+          </div>
+          <Link href={"/" + to}>
+            Tümünü Gör <ChevronRight size={17} />
+          </Link>
+        </div>
+      </div>
+      <div className="rail-viewport" ref={viewport} tabIndex={0} aria-label={title + " kaydırılabilir liste"}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
 function Hero({
   items,
   part,
@@ -882,7 +943,7 @@ function Hero({
       }}
     >
       <div
-        className={"scene " + (d.banner === d.cover ? "vertical" : "")}
+        className={"scene " + ((!d.banner || d.banner === d.cover) ? "vertical" : "")}
         key={x.id}
       >
         {["desktop", "mobile"].map((mode) => (
@@ -895,7 +956,7 @@ function Hero({
             style={{
               objectPosition:
                 (d[mode + "X"] || 50) + "% " + (d[mode + "Y"] || 50) + "%",
-              transform: "scale(" + Number(d[mode + "Zoom"] || 1) + ")",
+              transform: "scale(" + Math.max(1, Number(d[mode + "Zoom"] || 1) || 1) + ")",
             }}
           />
         ))}

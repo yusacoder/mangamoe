@@ -67,7 +67,7 @@ export type State = {
   actions: Activity[];
   mal?: Fields[];
   trend?: Record<string, number[]>;
-  config?: { url: string; key: string };
+  config?: { url: string; key: string; google?: boolean };
 };
 export const sections = [
   "Öne Çıkanlar",

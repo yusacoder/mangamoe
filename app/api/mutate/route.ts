@@ -25,6 +25,29 @@ export const POST = post(async (v) => {
         .lte("publish_at", now)
         .single(),
     );
+  // Comments can only target a published manga, news item or chapter.
+  // A chapter also requires its parent manga to be published.
+  const publicDiscussion = async (id: string) => {
+    const item = await d
+      .from("items")
+      .select("id")
+      .eq("id", slug.parse(id))
+      .in("kind", ["manga", "haber"])
+      .lte("publish_at", now)
+      .maybeSingle();
+    if (item.error) throw Error("database");
+    if (item.data) return;
+    if (!uuid.safeParse(id).success) throw Error("forbidden");
+    const chapter = await d
+      .from("chapters")
+      .select("book")
+      .eq("id", id)
+      .lte("publish_at", now)
+      .maybeSingle();
+    if (chapter.error) throw Error("database");
+    if (!chapter.data) throw Error("forbidden");
+    await publicItem(chapter.data.book);
+  };
   if (op === "view") {
     const item = slug.parse(v.id);
     await publicItem(item);
@@ -194,6 +217,12 @@ export const POST = post(async (v) => {
       })
       .parse(v);
     await limit(member + kind, 12);
+    if (
+      (kind === "application" && subject !== "basvuru") ||
+      (kind === "request" && subject !== "talepler")
+    )
+      throw Error("forbidden");
+    if (kind === "comment") await publicDiscussion(subject);
     const notify = new Set<string>();
     if (["vote", "like", "follow", "block"].includes(kind)) {
       const existing = await d
@@ -219,17 +248,20 @@ export const POST = post(async (v) => {
             .single(),
         );
         if (kind === "follow") notify.add(subject);
-      } else
-        notify.add(
-          check(
-            await d
-              .from("activity")
-              .select("member")
-              .eq("kind", kind === "vote" ? "request" : "comment")
-              .eq("id", uuid.parse(subject))
-              .single(),
-          ).member,
+      } else {
+        const target = check(
+          await d
+            .from("activity")
+            .select("member,subject")
+            .eq("kind", kind === "vote" ? "request" : "comment")
+            .eq("id", uuid.parse(subject))
+            .single(),
         );
+        if (kind === "like") await publicDiscussion(target.subject);
+        if (kind === "vote" && target.subject !== "talepler")
+          throw Error("forbidden");
+        notify.add(target.member);
+      }
     } else if (!body) throw Error();
     if (kind === "comment") {
       if (reply)

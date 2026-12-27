@@ -41,6 +41,31 @@ try {
         "overflow " + width + " " + p.url(),
       );
     await check();
+    const hero = await p.locator(".hero").boundingBox();
+    assert.equal(hero.x, 0, "hero left edge");
+    assert.equal(hero.width, width, "hero full bleed");
+    assert.equal(
+      await p.locator(".hero").evaluate((e) => getComputedStyle(e).borderRadius),
+      "0px",
+      "hero square corners",
+    );
+    const rail = p.locator(".manga-rail").first();
+    const track = rail.locator(".rail-viewport");
+    const firstCard = track.locator(".card").first();
+    assert.ok((await firstCard.boundingBox()).x > 0, "card gutter");
+    const cards = await track.locator(".card").evaluateAll((els) =>
+      els.map((el) => ({x: el.offsetLeft, y: el.offsetTop})),
+    );
+    assert.ok(cards.every((card) => card.y === cards[0].y), "one visible row");
+    const overflow = await track.evaluate((el) => el.scrollWidth > el.clientWidth + 2);
+    if (overflow && width > 680) {
+      const next = rail.locator(".rail-arrows button").last();
+      await next.click();
+      await p.waitForFunction((el) => el.scrollLeft > 1, await track.elementHandle());
+    } else if (overflow) {
+      await track.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+      await p.waitForFunction((el) => el.scrollLeft > 1, await track.elementHandle());
+    }
     if (width < 680) {
       assert.equal(
         (await p.locator(".hero").boundingBox()).height,

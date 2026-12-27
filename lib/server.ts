@@ -5,6 +5,14 @@ import { createClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { publicCache, publicTags } from "./public-cache";
+import { malOAuthConfig } from "./mal-oauth";
+import {
+  DEFAULT_ALGORITHM,
+  parseAlgorithm,
+  rankAlgorithm,
+  personalizedRecommendations,
+  type AlgorithmRow,
+} from "./algorithm";
 import {
   permissions,
   split,
@@ -67,6 +75,10 @@ export async function session() {
 export function check<T>(r: { data: T; error: unknown }): NonNullable<T> {
   if (r.error || r.data == null) throw Error("database");
   return r.data;
+}
+export async function automatedCrawler() {
+  const agent = (await headers()).get("user-agent") || "";
+  return /(?:bot\b|crawler|spider|slurp|bingpreview)/i.test(agent);
 }
 export async function ip() {
   const h = await headers();
@@ -229,6 +241,23 @@ const cachedMetrics = publicCache(
   [publicTags.metrics],
   60,
 );
+export async function algorithmData(cfg: Fields) {
+  const config = parseAlgorithm(cfg.algorithm) || DEFAULT_ALGORITHM;
+  const rows = await publicCache(
+    "algorithm:" + config.trendHours + ":" + config.popularityDays,
+    ref || "",
+    async () =>
+      check(
+        await db().rpc("algorithm_summary", {
+          p_hours: config.trendHours,
+          p_days: config.popularityDays,
+        }),
+      ) as AlgorithmRow[],
+    [publicTags.algorithm],
+    300,
+  )();
+  return { settings: config, ...rankAlgorithm(rows, config) };
+}
 export async function loadState(
   page: string,
   id: string,
@@ -236,6 +265,12 @@ export async function loadState(
 ): Promise<State> {
   if (!active) return offlineState(env);
   const d = db();
+  const algorithmPromise =
+    page === "" || page === "populer"
+      ? settings()
+          .then(algorithmData)
+          .catch(() => null)
+      : Promise.resolve(null);
   const [actor, catalog, cfg, chapters, metrics, profiles] = await Promise.all([
     identity(),
     content(),
@@ -280,7 +315,7 @@ export async function loadState(
     items,
     settings: cfg,
     online: true,
-    config: { url, key, google: env.MOE_GOOGLE_ENABLED === "true" },
+    config: { url, key, google: env.MOE_GOOGLE_ENABLED === "true", mal: !!malOAuthConfig(env) },
     user,
     access,
     trend,
@@ -411,6 +446,39 @@ export async function loadState(
         ...a,
         username: s.people.find((p) => p.id === a.member)?.username,
       }));
+  }
+  if (page === "" || page === "populer") {
+    const ranked = await algorithmPromise;
+    if (!ranked) return s;
+    const ids = new Set(
+      items.filter((i) => i.kind === "manga").map((i) => i.id),
+    );
+    const popular = ranked.popular.filter((id) => ids.has(id));
+    const ratings =
+      me && page === "" && ranked.settings.personalized
+        ? check(
+            await d
+              .from("manga_reviews")
+              .select("book,stars")
+              .eq("member", me)
+              .eq("hidden", false)
+              .limit(1000),
+          )
+        : [];
+    s.algorithm = {
+      popular,
+      trend: ranked.trend.filter((id) => ids.has(id)),
+      recommended: me
+        ? personalizedRecommendations(
+            items,
+            popular,
+            s.progress,
+            s.shelf,
+            ratings,
+            ranked.settings.personalized,
+          )
+        : popular,
+    };
   }
   return s;
 }

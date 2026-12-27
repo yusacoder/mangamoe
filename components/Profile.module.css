@@ -220,7 +220,13 @@
   gap: 4px;
   border-bottom: 1px solid #28292e;
   overflow-x: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+  scrollbar-color: #5c5c64 transparent;
+  overscroll-behavior-inline: contain;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
   margin: 18px 0;
 }
 .profileNav button {
@@ -238,7 +244,12 @@
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
+  overflow-wrap: normal;
+  width: max-content;
+  min-width: max-content;
+  flex-shrink: 0;
 }
+.profileNav button svg { flex: 0 0 18px; }
 .profileNav button[aria-pressed="true"] {
   color: #ff516c;
   border-bottom-color: #e72a47;
@@ -601,4 +612,17 @@
   .statsGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* Public and self-profile tabs share the same scrollable, content-sized strip. */
+.profileNav::-webkit-scrollbar { height: 5px; }
+.profileNav::-webkit-scrollbar-thumb { background: #5b5b62; border-radius: 5px; }
+.profilePage .sectionHeader { height: auto; position: static; backdrop-filter: none; background: none; border-bottom: 0; z-index: auto; }
+.profileInfo { overflow-wrap: anywhere; }
+@media (min-width: 1000px) {
+  .profileNav button { padding-inline: 15px; }
+}
+@media (max-width: 520px) {
+  .profileActions { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .actionPrimary, .actionSecondary, .danger { min-width: 0; overflow-wrap: anywhere; }
 }

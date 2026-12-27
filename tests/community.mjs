@@ -101,5 +101,226 @@ test("Community migration, real ratings and RLS", async (t) => {
       }
     },
   );
+
+  await t.test(
+    "Algorithm schema rejects forged pages, tracks elapsed reading and atomic shelf",
+    async () => {
+      await db.exec(
+        readFileSync("supabase/migrations/007_algorithm.sql", "utf8"),
+      );
+      await db.exec(
+        "insert into media(path,width,height,bytes,hash) values('algo1',100,100,1,'algo1'); insert into pages(chapter,position,path) select id,1,'algo1' from chapters where book='one';",
+      );
+      const actor = "a".repeat(64),
+        guest = "b".repeat(64);
+      const chapter = (
+        await db.query("select id from chapters where book='one'")
+      ).rows[0].id;
+      await db.query("select record_reading($1,true,'one',$2,0,0,true)", [
+        actor,
+        chapter,
+      ]);
+      // First event must not credit arbitrary client duration.
+      assert.equal(
+        (await db.query("select active_seconds from algorithm_reading_hour"))
+          .rows[0].active_seconds,
+        0,
+      );
+      await assert.rejects(
+        db.query("select record_reading($1,true,'one',$2,0,2,true)", [
+          actor,
+          chapter,
+        ]),
+      );
+      await assert.rejects(
+        db.query("select record_reading($1,true,'one',$2,46,1,true)", [
+          actor,
+          chapter,
+        ]),
+      );
+      await db.exec(
+        "update algorithm_reading_hour set last_at=now()-interval '12 seconds'",
+      );
+      await db.query("select record_reading($1,true,'one',$2,45,1,false)", [
+        actor,
+        chapter,
+      ]);
+      let row = (
+        await db.query(
+          "select active_seconds,completed from algorithm_reading_hour where actor=$1",
+          [actor],
+        )
+      ).rows[0];
+      assert.ok(row.active_seconds >= 11 && row.active_seconds <= 13);
+      assert.equal(row.completed, true);
+      await db.query("select record_reading($1,false,'one',$2,45,1,true)", [
+        guest,
+        chapter,
+      ]);
+      row = (
+        await db.query(
+          "select active_seconds from algorithm_reading_hour where actor=$1",
+          [guest],
+        )
+      ).rows[0];
+      assert.equal(row.active_seconds, 0);
+      const uid = (
+        await db.query("select id from members where username='alpha'")
+      ).rows[0].id;
+      // Establish the pre-window shelf state (the preceding metrics test used a favorite).
+      await db.query(
+        "update shelf set status='Okuyorum' where member=$1 and book='one'",
+        [uid],
+      );
+      await db.query("select save_algorithm_shelf($1,$2,'one','Favorilerim')", [
+        uid,
+        actor,
+      ]);
+      await db.query("select save_algorithm_shelf($1,$2,'one','Favorilerim')", [
+        uid,
+        actor,
+      ]);
+      const stats = (
+        await db.query(
+          "select * from algorithm_summary(48,30) where book='one'",
+        )
+      ).rows[0];
+      assert.equal(stats.popular.readers, 1);
+      assert.equal(stats.popular.completed, 1);
+      assert.equal(stats.popular.favorites, 1);
+      assert.equal(stats.popular.guestReaderDays, 0);
+      await db.query("select save_algorithm_shelf($1,$2,'one',null)", [
+        uid,
+        actor,
+      ]);
+      assert.equal(
+        (await db.query("select removed from algorithm_favorite_hour")).rows[0]
+          .removed,
+        true,
+      );
+      assert.equal(
+        (
+          await db.query(
+            "select * from algorithm_summary(48,30) where book='one'",
+          )
+        ).rows[0].popular.favorites,
+        0,
+      );
+      for (const role of ["anon", "authenticated"]) {
+        await db.exec("set role " + role);
+        await assert.rejects(db.query("select * from algorithm_reading_hour"));
+        await assert.rejects(
+          db.query("select * from algorithm_summary(48,30)"),
+        );
+        await assert.rejects(
+          db.query("select record_reading($1,true,'one',$2,0,1,true)", [
+            actor,
+            chapter,
+          ]),
+        );
+        await db.exec("reset role");
+      }
+      await db.exec(
+        "update algorithm_reading_hour set hour=now()-interval '36 days';select clean_algorithm_history()",
+      );
+      assert.equal(
+        (await db.query("select count(*)::int n from algorithm_reading_hour"))
+          .rows[0].n,
+        0,
+      );
+    },
+  );
   await db.close();
+});
+
+import {
+  DEFAULT_ALGORITHM,
+  parseAlgorithm,
+  rankAlgorithm,
+  personalizedRecommendations,
+} from "../lib/algorithm.ts";
+test("Normalized rank uses strong behavior, trend growth and personalized signals", () => {
+  const blank = {
+    readers: 0,
+    guestReaderDays: 0,
+    opened: 0,
+    completed: 0,
+    seconds: 0,
+    favorites: 0,
+    views: 0,
+    community: 0,
+    newReaders: 0,
+  };
+  const a = { ...blank, readers: 3, seconds: 90, completed: 3 };
+  const b = { ...blank, readers: 2, seconds: 60, completed: 2, newReaders: 2 };
+  const views = { ...blank, views: 10000000 };
+  const ranked = rankAlgorithm(
+    [
+      { book: "old", popular: a, recent: a, previous: a },
+      { book: "new", popular: b, recent: b, previous: blank },
+      { book: "clicks", popular: views, recent: views, previous: blank },
+    ],
+    DEFAULT_ALGORITHM,
+  );
+  assert.equal(ranked.trend[0], "new");
+  assert.ok(!ranked.popular.includes("clicks"));
+  assert.deepEqual(rankAlgorithm([], DEFAULT_ALGORITHM).popular, []);
+  assert.equal(
+    parseAlgorithm(JSON.stringify(DEFAULT_ALGORITHM)).weights.complete,
+    25,
+  );
+  assert.equal(
+    parseAlgorithm(
+      JSON.stringify({ ...DEFAULT_ALGORITHM, weights: { readers: -1 } }),
+    ),
+    null,
+  );
+  const items = [
+    {
+      id: "read",
+      kind: "manga",
+      data: { format: "Manhwa", genres: "Romantizm" },
+    },
+    {
+      id: "similar",
+      kind: "manga",
+      data: { format: "Manhwa", genres: "Romantizm" },
+    },
+    {
+      id: "other",
+      kind: "manga",
+      data: { format: "Manga", genres: "Aksiyon" },
+    },
+    {
+      id: "done",
+      kind: "manga",
+      data: { format: "Manhwa", genres: "Romantizm" },
+    },
+  ];
+  assert.deepEqual(
+    personalizedRecommendations(
+      items,
+      ["other"],
+      [],
+      { read: "Favorilerim", done: "Tamamladım" },
+      [],
+      true,
+    ),
+    ["similar", "other"],
+  );
+  assert.deepEqual(
+    personalizedRecommendations(items, ["other"], [], {}, [], true),
+    ["other"],
+  );
+  assert.deepEqual(
+    personalizedRecommendations(
+      items,
+      ["other"],
+      [],
+      { read: "Favorilerim" },
+      [],
+      false,
+    ),
+    ["other"],
+  );
 });

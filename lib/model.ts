@@ -55,6 +55,7 @@ export type Activity = {
   username?: string;
 };
 export type State = {
+  algorithm?: import("./algorithm").AlgorithmResult;
   items: Item[];
   chapters: Chapter[];
   settings: Fields;
@@ -91,14 +92,14 @@ export type State = {
     updated_at: string;
   }[];
   trend?: Record<string, number[]>;
-  config?: { url: string; key: string; google?: boolean };
+  config?: { url: string; key: string; google?: boolean; mal?: boolean };
 };
 export const sections = [
   "Öne Çıkanlar",
   "Kaldığın Yerden Devam Et",
   "Son Eklenen Bölümler",
   "Popüler Mangalar",
-  "Haftanın Trendleri",
+  "Şu Anda Trend",
   "Önerilen Mangalar",
   "Yeni Eklenen Mangalar",
   "Devam Eden Seriler",
@@ -150,6 +151,10 @@ export const routes: Fields = {
   talepler: "Çeviri Talepleri",
   magaza: "Mağaza",
   liderler: "Liderlik Tablosu",
+  yardim: "Yardım Merkezi",
+  sss: "Sıkça Sorulan Sorular",
+  cerezler: "Çerez Politikası",
+  "yeni-bolumler": "Yeni Bölümler",
   ...info,
 };
 export const permissions = [

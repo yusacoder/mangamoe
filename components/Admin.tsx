@@ -23,6 +23,8 @@ import {
   ExternalLink,
   Menu,
   Grid3X3,
+  ChartNoAxesCombined,
+  LifeBuoy,
 } from "lucide-react";
 import {
   FORMATS,
@@ -54,6 +56,8 @@ import {
 } from "@/lib/model";
 import { send } from "@/lib/client";
 const Uploader = dynamic(() => import("./Uploader"));
+const AlgorithmManagement = dynamic(() => import("./AlgorithmManagement"));
+const SupportManagement = dynamic(() => import("./SupportManagement"));
 const groups: Fields = {
   overview: "Genel bakış",
   manga: "Manga yönetimi",
@@ -67,6 +71,8 @@ const groups: Fields = {
   kayit: "İşlem kayıtları",
   owner: "Kullanıcılar ve roller",
   settings: "Site ayarları",
+  algorithm: "İçerik Algoritması ve İstatistikler",
+  support: "Destek Botu Yönetimi",
 };
 const fields: Record<string, Fields> = {
   manga: {
@@ -421,7 +427,7 @@ export default function Admin({
               ["overview", "manga", "bolum", "haber", "gorunum", "slider"],
             ],
             ["TOPLULUK", ["moderasyon", "basvuru", "magaza", "bildirim"]],
-            ["SİSTEM", ["owner", "kayit", "settings"]],
+            ["SİSTEM", ["owner", "kayit", "settings", "algorithm", "support"]],
           ].map(([category, keys]) => (
             <div className="moe-admin-navgroup" key={category as string}>
               <span>{category as string}</span>
@@ -430,7 +436,7 @@ export default function Admin({
                   (k) =>
                     (k === "overview" ||
                       s.access.includes(
-                        k === "settings"
+                        ["settings", "algorithm", "support"].includes(k)
                           ? "owner"
                           : k === "slider"
                             ? "gorunum"
@@ -456,6 +462,8 @@ export default function Admin({
                       owner: Users,
                       kayit: Shield,
                       settings: Settings,
+                      algorithm: ChartNoAxesCombined,
+                      support: LifeBuoy,
                     }[k] || Settings;
                   return (
                     <button
@@ -554,6 +562,12 @@ export default function Admin({
               </div>
             </div>
           </>
+        )}
+        {tab === "algorithm" && s.access.includes("owner") && (
+          <AlgorithmManagement items={all} />
+        )}
+        {tab === "support" && s.access.includes("owner") && (
+          <SupportManagement />
         )}
         {tab === "slider" && (
           <HeroEditor

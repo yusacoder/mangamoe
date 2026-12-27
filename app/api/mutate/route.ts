@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseAlgorithm } from "@/lib/algorithm";
 import { invalidatePublic, publicTags } from "@/lib/public-cache";
 import {
   check,
@@ -8,6 +9,7 @@ import {
   limit,
   digest,
   freshSettings,
+  automatedCrawler,
   session,
 } from "@/lib/server";
 import { fields, post, slug, str } from "@/lib/http";
@@ -52,6 +54,7 @@ export const POST = post(async (v) => {
     await publicItem(chapter.data.book);
   };
   if (op === "view") {
+    if (await automatedCrawler()) return {ignored:true};
     const item = slug.parse(v.id);
     await publicItem(item);
     await d
@@ -122,11 +125,8 @@ export const POST = post(async (v) => {
   if (op === "shelf") {
     const book = slug.parse(v.id);
     await publicItem(book);
-    const change = { status: v.status ? z.enum(shelves).parse(v.status) : null };
-    await d
-      .from("shelf")
-      .upsert({ member, book, ...change })
-      .throwOnError();
+    const status = v.status ? z.enum(shelves).parse(v.status) : null;
+    check(await d.rpc("save_algorithm_shelf", {p_member:member,p_actor:digest("reader:"+member),p_book:book,p_status:status}));
     invalidatePublic(publicTags.metrics);
     return;
   }
@@ -439,6 +439,10 @@ export const POST = post(async (v) => {
       )
     )
       throw Error();
+    if (Object.hasOwn(data, "algorithm")) {
+      if (!owner || !parseAlgorithm(data.algorithm)) throw Error("invalid-algorithm");
+      data.algorithm = JSON.stringify(parseAlgorithm(data.algorithm));
+    }
     if (Object.hasOwn(data, "heroSlides")) {
       const slides = parseHeroSlides(data.heroSlides);
       if (!slides) throw Error("invalid-slider");
@@ -472,6 +476,7 @@ export const POST = post(async (v) => {
       .eq("id", true)
       .throwOnError();
     invalidatePublic(publicTags.settings);
+    if (Object.hasOwn(data,"algorithm")) invalidatePublic(publicTags.algorithm);
   } else if (op === "moderate") {
     const q = v.pin
       ? d.from("activity").update({ pinned: v.pin === "yes" })

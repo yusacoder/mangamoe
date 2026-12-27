@@ -1,5 +1,6 @@
 import { guard } from "./server";
 import { z } from "zod";
+import { readJson } from "./body";
 export const str = z.string().trim().min(1).max(3000);
 export const fields = z.record(
   z.string().regex(/^[a-zA-Z0-9_-]{1,55}$/),
@@ -10,9 +11,7 @@ export function post(fn: (v: Record<string, unknown>) => Promise<unknown>) {
   return async (req: Request) => {
     try {
       await guard(req);
-      const body = await req.text();
-      if (body.length > 200000) throw Error();
-      const result = await fn(JSON.parse(body));
+      const result = await fn(await readJson(req));
       return Response.json(result ?? { ok: true }, {
         headers: { "Cache-Control": "no-store" },
       });
@@ -21,6 +20,7 @@ export function post(fn: (v: Record<string, unknown>) => Promise<unknown>) {
       return Response.json(
         { error: true },
         {
+          headers: { "Cache-Control": "no-store" },
           status:
             m === "offline"
               ? 503
@@ -28,7 +28,9 @@ export function post(fn: (v: Record<string, unknown>) => Promise<unknown>) {
                 ? 403
                 : m === "rate"
                   ? 429
-                  : 400,
+                  : m === "size"
+                    ? 413
+                    : 400,
         },
       );
     }

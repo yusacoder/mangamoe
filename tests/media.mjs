@@ -84,3 +84,42 @@ test("Direct links skip Storage, mixed chapters sign only local pages in origina
     else process.env.MOE_IMPORT_HOSTS = old;
   }
 });
+
+import { readJson, MAX_JSON_BYTES } from "../lib/body.ts";
+test("JSON requests reject oversized streamed or non-object payloads", async () => {
+  assert.deepEqual(
+    await readJson(
+      new Request("https://example.org", {
+        method: "POST",
+        body: '{"op":"x"}',
+      }),
+    ),
+    { op: "x" },
+  );
+  for (const body of [
+    "null",
+    "[]",
+    "true",
+    '{"data":"' + "ü".repeat(MAX_JSON_BYTES / 2) + '"}',
+  ])
+    await assert.rejects(
+      readJson(new Request("https://example.org", { method: "POST", body })),
+    );
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(MAX_JSON_BYTES));
+      controller.enqueue(new Uint8Array(1));
+      controller.close();
+    },
+  });
+  await assert.rejects(
+    readJson(
+      new Request("https://example.org", {
+        method: "POST",
+        body: stream,
+        duplex: "half",
+      }),
+    ),
+    /size/,
+  );
+});

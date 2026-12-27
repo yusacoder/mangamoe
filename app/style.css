@@ -1222,3 +1222,126 @@ figcaption {
     font-size: 9px;
   }
 }
+
+/* Full-bleed hero; all spacing belongs to the copy and catalog sections. */
+.home {
+  width: 100%;
+  min-width: 0;
+}
+.home > .hero {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.hero .scene.vertical img {
+  width: 100%;
+  left: 0;
+  mask-image: none;
+}
+.bar nav {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bar nav > a,
+.bar nav > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.tools { flex-shrink: 0; }
+.copy { min-width: 0; }
+.copy h1 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rail-actions,
+.rail-arrows {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.rail-arrows button {
+  width: 36px;
+  height: 36px;
+  background: var(--up);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+.rail-arrows button:disabled {
+  opacity: .28;
+}
+.rail-viewport {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 1px 1px 12px;
+}
+.rail-viewport::-webkit-scrollbar { display: none; }
+.rail-viewport:focus-visible,
+.rail-arrows button:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 3px;
+}
+.home .manga-rail .rail-viewport > .grid {
+  display: flex;
+  flex-wrap: nowrap;
+  width: 100%;
+  gap: clamp(12px, 1.45vw, 26px);
+  overflow: visible;
+  margin: 0;
+  padding: 0;
+}
+.home .manga-rail .rail-viewport .card {
+  flex: 0 0 calc((100% - 5 * clamp(12px, 1.45vw, 26px)) / 6);
+  scroll-snap-align: start;
+}
+.home .manga-rail .rail-viewport .news .card {
+  flex-basis: calc((100% - 2 * clamp(12px, 1.45vw, 26px)) / 3);
+}
+.grid .card h3 {
+  line-height: 1.3;
+  min-height: 2.6em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.grid .card span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel, .entry, .detail > *, .profile, .footlinks { min-width: 0; }
+.entry > * { overflow-wrap: anywhere; }
+.toast { max-width: calc(100% - 24px); width: max-content; }
+article { overflow-wrap: anywhere; }
+article pre { overflow-x: auto; max-width: 100%; }
+@media (max-width: 1120px) {
+  .home .manga-rail .rail-viewport .card {
+    flex-basis: calc((100% - 3 * clamp(12px, 1.45vw, 26px)) / 4);
+  }
+}
+@media (max-width: 940px) {
+  .home .manga-rail .rail-viewport .card {
+    flex-basis: calc((100% - 2 * clamp(12px, 1.45vw, 26px)) / 3);
+  }
+  .home .manga-rail .rail-viewport .news .card {
+    flex-basis: calc((100% - clamp(12px, 1.45vw, 26px)) / 2);
+  }
+}
+@media (max-width: 680px) {
+  .rail-arrows { display: none; }
+  .home .manga-rail .rail-viewport .card { flex-basis: 43%; }
+  .home .manga-rail .rail-viewport .news .card { flex-basis: 84%; }
+  .home .manga-rail .head h2 { min-width: 0; }
+  .drawer { width: min(340px, 80vw); }
+}

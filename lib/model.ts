@@ -1,0 +1,168 @@
+export type Fields = Record<string, string>;
+export type Chapter = {
+  id: string;
+  book: string;
+  num: number;
+  title: string;
+  volume: string;
+  created_at?: string;
+};
+export type Panel = {
+  src: string;
+  width: number;
+  height: number;
+  text?: string;
+};
+export type Item = {
+  id: string;
+  kind: string;
+  data: Fields;
+  author?: string;
+  publish_at?: string | null;
+  created_at?: string;
+  views?: number;
+  stars?: number;
+  fans?: number;
+};
+export type Progress = {
+  id: string;
+  chapter: string;
+  page: number;
+  offset: number;
+  time: number;
+  marks: number[];
+  seen: number[];
+  seconds: number;
+};
+export type Person = {
+  id: string;
+  username: string;
+  role: string;
+  profile: Fields;
+  banned?: boolean;
+};
+export type Activity = {
+  id: string;
+  kind: string;
+  subject: string;
+  body: string;
+  created_at: string;
+  member: string;
+  reply?: string;
+  pinned?: boolean;
+  spoiler?: boolean;
+  username?: string;
+};
+export type State = {
+  items: Item[];
+  chapters: Chapter[];
+  settings: Fields;
+  user?: Person;
+  access: string[];
+  online: boolean;
+  progress: Progress[];
+  shelf: Fields;
+  alerts: { id: string; body: string; seen: boolean }[];
+  people: Person[];
+  actions: Activity[];
+  mal?: Fields[];
+  trend?: Record<string, number[]>;
+  config?: { url: string; key: string };
+};
+export const sections = [
+  "Öne Çıkanlar",
+  "Kaldığın Yerden Devam Et",
+  "Son Eklenen Bölümler",
+  "Günün Popüler Mangaları",
+  "Haftanın Trendleri",
+  "Sana Özel Öneriler",
+  "Yeni Eklenen Mangalar",
+  "Devam Eden Seriler",
+  "Tamamlanan Seriler",
+  "Editörün Seçimleri",
+  "Son Haberler",
+];
+export const shelves = [
+  "Okuyorum",
+  "Okuyacağım",
+  "Tamamladım",
+  "Yarıda Bıraktım",
+  "Beklemeye Aldım",
+  "Favorilerim",
+];
+export const categories = [
+  "Manga Haberleri",
+  "Anime Haberleri",
+  "Yeni Seriler",
+  "Yeni Bölümler",
+  "Duyurular",
+  "Etkinlikler",
+  "Sektör Haberleri",
+];
+export const info: Fields = {
+  hakkimizda: "Hakkımızda",
+  iletisim: "İletişim",
+  ekip: "Ekibimiz",
+  basvuru: "Başvuru Merkezi",
+  haberler: "Haberler",
+  gizlilik: "Gizlilik Politikası",
+  kosullar: "Kullanım Koşulları",
+  kvkk: "KVKK Aydınlatma Metni",
+  telif: "Telif Hakkı ve İçerik Kaldırma",
+};
+export const routes: Fields = {
+  "": "Ana Sayfa",
+  mangalar: "Mangalar",
+  turler: "Türler",
+  populer: "Popüler",
+  kutuphanem: "Kütüphanem",
+  gecmis: "Okuma Geçmişim",
+  profil: "Profilim",
+  bildirimler: "Bildirimler",
+  yonetim: "Yönetim Paneli",
+  talepler: "Çeviri Talepleri",
+  magaza: "Mağaza",
+  liderler: "Liderlik Tablosu",
+  ...info,
+};
+export const permissions = [
+  "manga",
+  "haber",
+  "bolum",
+  "gorunum",
+  "moderasyon",
+  "basvuru",
+  "magaza",
+  "bildirim",
+  "kayit",
+];
+export const split = (s = "") =>
+  s
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+export const fold = (s: string) =>
+  s
+    .toLocaleLowerCase("tr")
+    .replaceAll("ı", "i")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+export const link = (x: Item) =>
+  "/" + (x.kind === "haber" ? "haberler" : "manga") + "/" + x.id;
+export const read = (id: string, chapter: string) =>
+  "/oku/" + id + "/" + chapter;
+export function safeUrl(s?: string) {
+  return s && /^https:\/\/[^\s]+$/i.test(s) ? s : undefined;
+}
+export function art(s?: string) {
+  return s?.startsWith("/") && !s.startsWith("//")
+    ? s
+    : safeUrl(s) || "/moe-logo.svg";
+}
+export function canPublish(state: string, date: string) {
+  return state === "Yayında"
+    ? new Date().toISOString()
+    : state === "Zamanlı"
+      ? new Date(date).toISOString()
+      : null;
+}

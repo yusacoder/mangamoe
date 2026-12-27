@@ -1,0 +1,398 @@
+"use client";
+import { useRef, useState } from "react";
+import { send, save, local } from "@/lib/client";
+import { type Fields, type Item, art } from "@/lib/model";
+import { Upload } from "tus-js-client";
+import { ZipReader, BlobReader } from "@zip.js/zip.js";
+type FileRow = {
+  name: string;
+  src: string;
+  bytes: number;
+  file?: File;
+  url?: string;
+  path?: string;
+  error?: boolean;
+  pct: number;
+};
+const ext = /\.(jpe?g|webp|png|avif)$/i,
+  max = 33554432;
+async function unpack(file: File) {
+  if (!/\.zip$/i.test(file.name)) return [file];
+  if (file.size > 300 * 1024 ** 2) throw Error();
+  const zip = new ZipReader(new BlobReader(file), { useWebWorkers: false });
+  const files: File[] = [];
+  let total = 0;
+  try {
+    for (const e of await zip.getEntries()) {
+      if (e.directory || !ext.test(e.filename)) continue;
+      total += e.uncompressedSize;
+      if (
+        files.length >= 500 ||
+        e.encrypted ||
+        e.uncompressedSize > max ||
+        total > 300 * 1024 ** 2 ||
+        e.uncompressedSize > 100 * Math.max(1, e.compressedSize) ||
+        /(^\/|\\|\.\.)/.test(e.filename)
+      )
+        throw Error();
+      const parts: BlobPart[] = [];
+      let count = 0;
+      await e.getData(
+        new WritableStream<Uint8Array>({
+          write(b) {
+            count += b.length;
+            if (count > e.uncompressedSize || count > max) throw Error();
+            parts.push(new Uint8Array(b));
+          },
+        }),
+        { checkSignature: true },
+      );
+      const name = e.filename.split("/").at(-1)!;
+      files.push(
+        new File(parts, name, {
+          type:
+            "image/" +
+            name.split(".").at(-1)!.toLowerCase().replace("jpg", "jpeg"),
+          lastModified: file.lastModified,
+        }),
+      );
+    }
+    return files;
+  } finally {
+    await zip.close();
+  }
+}
+async function upload(file: File, onProgress: (n: number) => void) {
+  const key = "tus:" + file.name + file.lastModified + file.size;
+  let token = local<{
+    endpoint: string;
+    token: string;
+    path: string;
+    until: number;
+  } | null>(key, null);
+  if (!token || token.until < Date.now()) {
+    token = {
+      ...(await send("sign", {}, "media")),
+      until: Date.now() + 6500000,
+    };
+    save(key, token);
+  }
+  const data = token!;
+  await new Promise<void>((resolve, reject) => {
+    const task = new Upload(file, {
+      endpoint: data.endpoint,
+      headers: { "x-signature": data.token },
+      metadata: {
+        bucketName: "moe-incoming",
+        objectName: data.path,
+        contentType: file.type,
+        cacheControl: "3600",
+      },
+      chunkSize: 6 * 1024 ** 2,
+      retryDelays: [0, 1500, 3000, 7000],
+      removeFingerprintOnSuccess: true,
+      fingerprint: async () => data.path,
+      uploadDataDuringCreation: true,
+      onError: reject,
+      onProgress: (n, total) => onProgress(Math.round((n / total) * 95)),
+      onSuccess: () => resolve(),
+    });
+    task
+      .findPreviousUploads()
+      .then((prev) => {
+        if (prev.length) task.resumeFromPreviousUpload(prev[0]);
+        task.start();
+      })
+      .catch(reject);
+  });
+  save(key, null);
+  return send("finish", { path: data.path }, "media");
+}
+type Row = Record<string, unknown>;
+export default function Uploader({
+  items,
+  rows,
+  commit,
+}: {
+  items: Item[];
+  rows: Record<string, Row[]>;
+  commit: (v: Fields, files: string[]) => Promise<void>;
+}) {
+  const [list, set] = useState<FileRow[]>([]),
+    [urls, input] = useState(""),
+    [busy, lock] = useState(false),
+    [err, warn] = useState(""),
+    [data, edit] = useState<Fields>({
+      state: "Taslak",
+      book: items[0]?.id || "",
+    });
+  const drag = useRef(-1);
+  const patch = (i: number, part: Partial<FileRow>) =>
+    set((old) => old.map((v, j) => (j === i ? { ...v, ...part } : v)));
+  async function add(files: File[], at = list.length, replace = false) {
+    lock(true);
+    warn("");
+    try {
+      const group: File[] = [];
+      for (const f of files) group.push(...(await unpack(f)));
+      if (
+        !group.length ||
+        list.length + group.length > 500 ||
+        group.some((f) => f.size > max || !ext.test(f.name))
+      )
+        throw Error();
+      const next = [...list];
+      next.splice(
+        at,
+        replace ? 1 : 0,
+        ...group
+          .sort((a, b) => a.name.localeCompare(b.name, "tr", { numeric: true }))
+          .map((file) => ({
+            file,
+            name: file.name,
+            src: URL.createObjectURL(file),
+            bytes: file.size,
+            pct: 0,
+          })),
+      );
+      set(next);
+    } catch {
+      warn("Dosya türü, arşiv yapısı veya boyut sınırı uygun değil.");
+    } finally {
+      lock(false);
+    }
+  }
+  async function process() {
+    lock(true);
+    for (const [i, x] of list.entries())
+      if (!x.path)
+        try {
+          const result = x.file
+            ? await upload(x.file, (pct) => patch(i, { pct }))
+            : await send("import", { url: x.url }, "media");
+          patch(i, { ...result, pct: 100, error: false });
+        } catch {
+          patch(i, { error: true });
+        }
+    lock(false);
+  }
+  async function stored(path: string) {
+    const { signedUrl } = await send("preview", { path }, "media");
+    return {
+      name: path.slice(0, 10),
+      path,
+      src: signedUrl,
+      pct: 100,
+      bytes: Number(rows.media?.find((x) => x.path === path)?.bytes || 0),
+    };
+  }
+  const paths = list.map((x) => x.path).filter(Boolean) as string[],
+    duplicate = paths.length !== new Set(paths).size;
+  const numbers = list
+    .map((x) => x.name.match(/(\d+)\.[a-z]+$/i)?.[1])
+    .map(Number);
+  const missing = numbers.some((n, i) => i > 0 && n > numbers[i - 1] + 1);
+  const control = (k: string) => ({
+    value: data[k] || "",
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      edit({ ...data, [k]: e.target.value }),
+  });
+  return (
+    <fieldset disabled={busy} style={{ minWidth: 0, border: 0, padding: 0 }}>
+      <div className="row">
+        {rows.chapters?.map((c) => (
+          <button
+            key={String(c.id)}
+            className="chip"
+            onClick={async () => {
+              try {
+                set(
+                  await Promise.all(
+                    rows.pages
+                      .filter((x) => x.chapter === c.id)
+                      .sort((a, b) => Number(a.position) - Number(b.position))
+                      .map((x) => stored(String(x.path))),
+                  ),
+                );
+                edit({
+                  book: String(c.book),
+                  title: String(c.title),
+                  num: String(c.num),
+                  volume: String(c.volume),
+                  state: "Taslak",
+                });
+              } catch {
+                warn("Bölüm yüklenemedi.");
+              }
+            }}
+          >
+            {String(c.book)} · {String(c.num)}
+          </button>
+        ))}
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (
+            !rows.chapters?.some(
+              (c) => c.book === data.book && Number(c.num) === +data.num,
+            ) ||
+            confirm("Aynı numaralı bölümün sayfaları değiştirilsin mi?")
+          )
+            commit(data, paths);
+        }}
+      >
+        <select required {...control("book")}>
+          <option value="">Seri seç</option>
+          {items.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.data.title}
+            </option>
+          ))}
+        </select>
+        <input
+          type="number"
+          min="0"
+          step=".01"
+          required
+          placeholder="Bölüm numarası"
+          {...control("num")}
+        />
+        <input placeholder="Cilt" {...control("volume")} />
+        <input placeholder="Bölüm başlığı" {...control("title")} />
+        <label
+          className="panel"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            add([...e.dataTransfer.files]);
+          }}
+        >
+          Dosyaları veya ZIP arşivini buraya bırak
+          <input
+            type="file"
+            multiple
+            accept=".png,.jpg,.jpeg,.webp,.avif,.zip"
+            onChange={(e) => add([...(e.target.files || [])])}
+          />
+        </label>
+        <textarea
+          placeholder="İzinli HTTPS görselleri · her satıra bir URL"
+          value={urls}
+          onChange={(e) => input(e.target.value)}
+        />
+        <button
+          type="button"
+          onClick={() => {
+            set(
+              [
+                ...list,
+                ...urls
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .map((url) => ({
+                    name: url,
+                    url,
+                    src: "",
+                    pct: 0,
+                    bytes: 0,
+                  })),
+              ].slice(0, 500),
+            );
+            input("");
+          }}
+        >
+          URL listesini ekle
+        </button>
+        <select
+          value=""
+          onChange={(e) =>
+            stored(e.target.value)
+              .then((x) => set([...list, x]))
+              .catch(() => warn("Görsel açılamadı."))
+          }
+        >
+          <option value="" disabled>
+            Depodan ekle
+          </option>
+          {rows.media?.map((m) => (
+            <option key={String(m.path)} value={String(m.path)}>
+              {String(m.path).slice(0, 12)} · {String(m.width)}×
+              {String(m.height)}
+            </option>
+          ))}
+        </select>
+        {list.map((x, i) => (
+          <div
+            key={i}
+            className="entry"
+            draggable
+            onDragStart={() => (drag.current = i)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (drag.current < 0) return;
+              const a = [...list];
+              a.splice(i, 0, a.splice(drag.current, 1)[0]);
+              drag.current = -1;
+              set(a);
+            }}
+          >
+            {x.src && <img alt="" src={art(x.src)} />}
+            <small style={{ overflowWrap: "anywhere" }}>
+              {i + 1}. {x.name} · {x.error ? "Başarısız" : x.pct + "%"}
+            </small>
+            <label>
+              Değiştir
+              <input
+                hidden
+                type="file"
+                onChange={(e) => add([...(e.target.files || [])], i, true)}
+              />
+            </label>
+            <label>
+              Araya ekle
+              <input
+                hidden
+                multiple
+                type="file"
+                onChange={(e) => add([...(e.target.files || [])], i)}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => set(list.filter((_, j) => j !== i))}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <p>
+          {list.length} sayfa ·{" "}
+          {(list.reduce((a, x) => a + x.bytes, 0) / 1048576).toFixed(1)} MB · %
+          {Math.round(list.reduce((a, x) => a + x.pct, 0) / (list.length || 1))}
+        </p>
+        {missing && <small>Numaralandırmada eksik sayfalar olabilir.</small>}
+        {duplicate && <p>Aynı görsel iki kez kullanılmış.</p>}
+        {err}
+        <button className="chip" type="button" onClick={process}>
+          Yükle / Yarım kalanları yeniden dene
+        </button>
+        <select {...control("state")}>
+          <option>Taslak</option>
+          <option>Zamanlı</option>
+          <option>Yayında</option>
+        </select>
+        {data.state === "Zamanlı" && (
+          <input type="datetime-local" required {...control("date")} />
+        )}
+        <button
+          className="btn"
+          disabled={duplicate || !paths.length || paths.length !== list.length}
+        >
+          Bölümü kaydet
+        </button>
+      </form>
+    </fieldset>
+  );
+}

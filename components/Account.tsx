@@ -3,7 +3,27 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { browser, send } from "@/lib/client";
-import { art, split, safeUrl, type State } from "@/lib/model";
+import { art, split, safeUrl, link, read, type State } from "@/lib/model";
+import {
+  BookOpen,
+  BookMarked,
+  Bookmark,
+  Clock3,
+  ChevronRight,
+  Edit3,
+  ExternalLink,
+  Heart,
+  Link2,
+  LogOut,
+  ShieldCheck,
+  ShoppingBag,
+  UserRound,
+  Users,
+  LayoutDashboard,
+  LockKeyhole,
+  LibraryBig,
+} from "lucide-react";
+import profileStyles from "./Profile.module.css";
 import styles from "./Account.module.css";
 export default function Account({
   s,
@@ -20,6 +40,9 @@ export default function Account({
     [busy, setBusy] = useState(false),
     [passwordVisible, setPasswordVisible] = useState(false),
     [authMessage, setAuthMessage] = useState(""),
+    [profileTab, setProfileTab] = useState<
+      "overview" | "edit" | "mal" | "security"
+    >("overview"),
     [qr, setQr] = useState(""),
     [factor, setFactor] = useState(""),
     router = useRouter(),
@@ -324,7 +347,8 @@ export default function Account({
     );
   const p = member.profile,
     own = me?.id === member.id,
-    frame = store.find((x) => x.id === p.frame);
+    frame = store.find((x) => x.id === p.frame),
+    banner = store.find((x) => x.id === p.bannerItem)?.data.cover || p.banner;
   const followed = (kind: string) =>
     s.actions.some(
       (x) => x.kind === kind && x.member === me?.id && x.subject === member.id,
@@ -333,263 +357,597 @@ export default function Account({
     favorite = s.items
       .filter((x) => seen.includes(x.id))
       .flatMap((x) => split(x.data.genres));
+  const followers = s.actions.filter(
+    (a) => a.kind === "follow" && a.subject === member.id,
+  ).length;
+  const following = s.actions.filter(
+    (a) => a.kind === "follow" && a.member === member.id,
+  ).length;
+  const topGenres = [...new Set(favorite)]
+    .sort(
+      (a, b) =>
+        favorite.filter((x) => x === b).length -
+        favorite.filter((x) => x === a).length,
+    )
+    .slice(0, 3);
+  const favoriteBooks = s.items.filter(
+    (i) => i.kind === "manga" && s.shelf[i.id] === "Favorilerim",
+  );
+  const recent = [...s.progress]
+    .filter(
+      (x) =>
+        s.items.some((i) => i.id === x.id && i.kind === "manga") &&
+        s.chapters.some((c) => c.id === x.chapter && c.book === x.id),
+    )
+    .sort((a, b) => b.time - a.time)
+    .filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i)
+    .slice(0, 5);
+  const profileTabs = [
+    { id: "overview", label: "Genel bakış", icon: LayoutDashboard },
+    { id: "edit", label: "Profili düzenle", icon: Edit3 },
+    { id: "mal", label: "MyAnimeList", icon: Link2 },
+    { id: "security", label: "Güvenlik", icon: ShieldCheck },
+  ] as const;
   return (
-    <>
-      <div className="panel profile">
-        {(p.banner || p.bannerItem) && (
-          <img
-            className="backdrop"
-            src={art(
-              store.find((x) => x.id === p.bannerItem)?.data.cover || p.banner,
-            )}
-            alt=""
-          />
-        )}
-        <div className="portrait">
-          {p.avatar && <img src={art(p.avatar)} alt="" />}
-          {frame && (
-            <img className="frame" alt="" src={art(frame.data.cover)} />
-          )}
+    <div className={profileStyles.profilePage}>
+      <section className={profileStyles.profileHeader}>
+        <div className={profileStyles.profileBanner} aria-hidden="true">
+          {banner && <img src={art(banner)} alt="" />}
         </div>
-        <h2>
-          {member.username} {p.badge}
-        </h2>
-        <small>{member.role}</small>
-        <p>{p.bio}</p>
-        {split(p.social)
-          .filter((u) => safeUrl(u))
-          .map((u) => (
-            <a key={u} href={u} rel="noreferrer">
-              {u} ↗{" "}
-            </a>
-          ))}
-        <p>
-          {
-            s.actions.filter(
-              (a) => a.kind === "follow" && a.subject === member.id,
-            ).length
-          }{" "}
-          takipçi ·{" "}
-          {
-            s.actions.filter(
-              (a) => a.kind === "follow" && a.member === member.id,
-            ).length
-          }{" "}
-          takip edilen
-        </p>
-        {me && !own && (
-          <div className="row">
-            {["follow", "block"].map((k) => (
-              <button
-                key={k}
-                className="btn"
-                onClick={() => run("activity", { kind: k, subject: member.id })}
-              >
-                {k === "follow"
-                  ? followed(k)
-                    ? "Takibi bırak"
-                    : "Takip et"
-                  : followed(k)
-                    ? "Engeli kaldır"
-                    : "Engelle"}
-              </button>
-            ))}
+        <div className={profileStyles.profileMain}>
+          <div className={profileStyles.profileAvatar}>
+            {p.avatar ? (
+              <img
+                className={profileStyles.avatarImage}
+                src={art(p.avatar)}
+                alt={member.username + " profil fotoğrafı"}
+              />
+            ) : (
+              <UserRound
+                size={58}
+                strokeWidth={1.2}
+                aria-label="Profil fotoğrafı yok"
+              />
+            )}
+            {frame && (
+              <img
+                className={profileStyles.avatarFrame}
+                src={art(frame.data.cover)}
+                alt=""
+              />
+            )}
           </div>
-        )}
-      </div>
+          <div className={profileStyles.profileInfo}>
+            <div className={profileStyles.nameLine}>
+              <h1 title={member.username}>{member.username}</h1>
+              {p.badge && (
+                <span className={profileStyles.badge}>{p.badge}</span>
+              )}
+              <span
+                className={
+                  member.role === "Kurucu"
+                    ? profileStyles.founder
+                    : profileStyles.role
+                }
+              >
+                {member.role === "Kurucu" && <ShieldCheck size={15} />}{" "}
+                {member.role}
+              </span>
+            </div>
+            <p className={profileStyles.handle}>@{member.username}</p>
+            {p.bio && <p className={profileStyles.bio}>{p.bio}</p>}
+            <div className={profileStyles.socialLinks}>
+              {split(p.social)
+                .filter((u) => safeUrl(u))
+                .map((u) => (
+                  <a key={u} href={safeUrl(u)} rel="noreferrer" title={u}>
+                    <Link2 size={15} />
+                    <span>{u.replace(/^https:\/\/(?:www\.)?/i, "")}</span>
+                    <ExternalLink size={13} />
+                  </a>
+                ))}
+            </div>
+            <div className={profileStyles.followStats}>
+              <Users size={16} aria-hidden="true" />
+              <span>
+                <b>{followers.toLocaleString("tr-TR")}</b> takipçi
+              </span>
+              <span>
+                <b>{following.toLocaleString("tr-TR")}</b> takip edilen
+              </span>
+            </div>
+          </div>
+          <div className={profileStyles.profileActions}>
+            {own ? (
+              <>
+                <button
+                  type="button"
+                  className={profileStyles.actionSecondary}
+                  onClick={() => setProfileTab("edit")}
+                >
+                  <Edit3 size={17} /> Profili düzenle
+                </button>
+                <Link className={profileStyles.actionPrimary} href="/magaza">
+                  <ShoppingBag size={17} /> Mağaza
+                </Link>
+              </>
+            ) : me ? (
+              <>
+                <button
+                  className={profileStyles.actionPrimary}
+                  onClick={() =>
+                    run("activity", { kind: "follow", subject: member.id })
+                  }
+                >
+                  <Users size={17} />{" "}
+                  {followed("follow") ? "Takibi bırak" : "Takip et"}
+                </button>
+                <button
+                  className={profileStyles.actionSecondary}
+                  onClick={() =>
+                    run("activity", { kind: "block", subject: member.id })
+                  }
+                >
+                  <LockKeyhole size={17} />{" "}
+                  {followed("block") ? "Engeli kaldır" : "Engelle"}
+                </button>
+              </>
+            ) : null}
+          </div>
+        </div>
+      </section>
       {own && me && (
         <>
-          <section>
-            <h2>Okuma istatistikleri</h2>
-            <p>
-              {seen.length} manga · {s.progress.length} bölüm ·{" "}
-              {s.progress.reduce((v, x) => v + x.seen.length, 0)} sayfa ·{" "}
-              {Math.floor(s.progress.reduce((v, x) => v + x.seconds, 0) / 60)}{" "}
-              dakika
-            </p>
-            <p>
-              Favori türler ·{" "}
-              {[...new Set(favorite)]
-                .sort(
-                  (a, b) =>
-                    favorite.filter((x) => x === b).length -
-                    favorite.filter((x) => x === a).length,
-                )
-                .slice(0, 3)
-                .join(", ")}
-            </p>
-            <Link href="/gecmis">Son okunanlar →</Link>
-          </section>
-          <section>
-            <h2>Profil ayarları</h2>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                run("profile", {
-                  data: Object.fromEntries(new FormData(e.currentTarget)),
-                });
-              }}
-            >
-              {Object.entries({
-                avatar: "Fotoğraf URL",
-                banner: "Banner URL",
-                social: "Sosyal bağlantılar (virgülle ayır)",
-                bio: "Biyografi",
-              }).map(([k, l]) => (
-                <label key={k}>
-                  {l}
-                  <input name={k} defaultValue={p[k]} />
-                </label>
-              ))}
-              <label>
-                Mağaza bannerı
-                <select name="bannerItem" defaultValue={p.bannerItem}>
-                  <option value="">Kendi bannerım</option>
-                  {store
-                    .filter(
-                      (x) =>
-                        x.data.type === "Banner" &&
-                        split(p.owned).includes(x.id),
-                    )
-                    .map((x) => (
-                      <option value={x.id} key={x.id}>
-                        {x.data.title}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label>
-                Çerçeve
-                <select name="frame" defaultValue={p.frame}>
-                  <option value="">Yok</option>
-                  {store
-                    .filter(
-                      (x) =>
-                        x.data.type !== "Banner" &&
-                        split(p.owned).includes(x.id),
-                    )
-                    .map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.data.title}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  name="private"
-                  value="Evet"
-                  defaultChecked={p.private === "Evet"}
-                />{" "}
-                Profil ayrıntılarını gizle
-              </label>
-              <button className="btn">Kaydet</button>
-            </form>
-          </section>
-          <section>
-            <h2>MyAnimeList</h2>
-            <div className="row">
+          <nav
+            className={profileStyles.profileNav}
+            aria-label="Profil bölümleri"
+          >
+            {profileTabs.map(({ id, label, icon: Icon }) => (
               <button
-                className="btn"
-                onClick={() =>
-                  window.location.assign(
-                    new URL("/api/mal", window.location.origin).toString(),
-                  )
-                }
+                type="button"
+                key={id}
+                aria-pressed={profileTab === id}
+                onClick={() => setProfileTab(id)}
               >
-                {s.mal ? "Listeyi yenile" : "Hesabımı bağla"}
+                <Icon size={18} aria-hidden="true" />
+                {label}
               </button>
-              {s.mal && (
-                <button onClick={() => run("unlink")}>Bağlantıyı kaldır</button>
+            ))}
+          </nav>
+          <div
+            hidden={profileTab !== "overview"}
+            className={profileStyles.tabContent}
+          >
+            <section className={profileStyles.contentPanel}>
+              <header className={profileStyles.sectionHeader}>
+                <div>
+                  <span className={profileStyles.kicker}>OKUMA YOLCULUĞUN</span>
+                  <h2>Okuma istatistikleri</h2>
+                </div>
+                <Link href="/gecmis">
+                  Geçmişi gör <ChevronRight size={17} />
+                </Link>
+              </header>
+              <div className={profileStyles.statsGrid}>
+                {[
+                  { label: "Manga", value: seen.length, icon: BookMarked },
+                  { label: "Bölüm", value: s.progress.length, icon: BookOpen },
+                  {
+                    label: "Sayfa",
+                    value: s.progress.reduce((v, x) => v + x.seen.length, 0),
+                    icon: Bookmark,
+                  },
+                  {
+                    label: "Dakika",
+                    value: Math.floor(
+                      s.progress.reduce((v, x) => v + x.seconds, 0) / 60,
+                    ),
+                    icon: Clock3,
+                  },
+                ].map(({ label, value, icon: Icon }) => (
+                  <div key={label} className={profileStyles.stat}>
+                    <Icon size={20} />
+                    <b>{value.toLocaleString("tr-TR")}</b>
+                    <span>{label}</span>
+                  </div>
+                ))}
+              </div>
+              {topGenres.length > 0 && (
+                <div className={profileStyles.genreRow}>
+                  <span>Favori türlerin</span>
+                  {topGenres.map((g) => (
+                    <span className={profileStyles.genre} key={g}>
+                      {g}
+                    </span>
+                  ))}
+                </div>
               )}
+            </section>
+            <div className={profileStyles.overviewGrid}>
+              <section className={profileStyles.contentPanel}>
+                <header className={profileStyles.sectionHeader}>
+                  <div>
+                    <span className={profileStyles.kicker}>SON OKUNANLAR</span>
+                    <h2>Kaldığın yerden</h2>
+                  </div>
+                  <Link href="/gecmis">
+                    Tümü <ChevronRight size={17} />
+                  </Link>
+                </header>
+                {recent.length ? (
+                  <div className={profileStyles.recentList}>
+                    {recent.map((x) => {
+                      const item = s.items.find(
+                        (i) => i.id === x.id && i.kind === "manga",
+                      );
+                      const chapter = s.chapters.find(
+                        (c) => c.id === x.chapter && c.book === x.id,
+                      );
+                      return item && chapter ? (
+                        <Link key={x.id} href={read(item.id, chapter.id)}>
+                          <img
+                            src={art(item.data.cover)}
+                            alt=""
+                            loading="lazy"
+                          />
+                          <div>
+                            <b>{item.data.title}</b>
+                            <span>
+                              Bölüm {chapter.num} · Sayfa {x.page + 1}
+                            </span>
+                          </div>
+                          <ChevronRight size={18} />
+                        </Link>
+                      ) : null;
+                    })}
+                  </div>
+                ) : (
+                  <div className={profileStyles.empty}>
+                    <Clock3 size={28} />
+                    <p>Henüz okumaya başlamadın.</p>
+                    <Link href="/mangalar">
+                      Mangaları keşfet <ChevronRight size={16} />
+                    </Link>
+                  </div>
+                )}
+              </section>
+              <section className={profileStyles.contentPanel}>
+                <header className={profileStyles.sectionHeader}>
+                  <div>
+                    <span className={profileStyles.kicker}>KÜTÜPHANEN</span>
+                    <h2>Favorilerim</h2>
+                  </div>
+                  <Link href="/kutuphanem">
+                    Tümü <ChevronRight size={17} />
+                  </Link>
+                </header>
+                {favoriteBooks.length ? (
+                  <div className={profileStyles.bookGrid}>
+                    {favoriteBooks.slice(0, 6).map((item) => (
+                      <Link key={item.id} href={link(item)}>
+                        <img src={art(item.data.cover)} alt="" loading="lazy" />
+                        <b>{item.data.title}</b>
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <div className={profileStyles.empty}>
+                    <Heart size={28} />
+                    <p>Favorilerine henüz manga eklemedin.</p>
+                    <Link href="/kutuphanem">
+                      Kitaplığım <ChevronRight size={16} />
+                    </Link>
+                  </div>
+                )}
+              </section>
             </div>
-            <div className="grid">
-              {s.mal?.map((x) => (
-                <a href={safeUrl(x.mal_url)} key={x.mal_url}>
-                  <img src={art(x.cover)} alt="" loading="lazy" />
-                  {x.title} {x.favorite && "♥"} {x.reading}
-                </a>
-              ))}
-            </div>
-          </section>
-          <section>
-            <h2>Oturum ve güvenlik</h2>
-            <button
-              className="chip"
-              onClick={async () => {
-                const f = await auth.mfa.listFactors();
-                if (f.data?.totp.length) setFactor(f.data.totp[0].id);
-                else {
-                  const res = await auth.mfa.enroll({ factorType: "totp" });
-                  if (res.error) return fail();
-                  setQr(res.data.totp.qr_code);
-                  setFactor(res.data.id);
-                }
-              }}
-            >
-              İki aşamalı doğrulama
-            </button>
-            {factor && (
+          </div>
+          <div
+            hidden={profileTab !== "edit"}
+            className={profileStyles.tabContent}
+          >
+            <section className={profileStyles.contentPanel}>
+              <header className={profileStyles.sectionHeader}>
+                <div>
+                  <span className={profileStyles.kicker}>HESAP MERKEZİ</span>
+                  <h2>Profilini düzenle</h2>
+                  <p>
+                    Profil bilgilerini, görünümünü ve paylaşım tercihlerini
+                    yönet.
+                  </p>
+                </div>
+              </header>
               <form
-                onSubmit={async (e) => {
+                className={profileStyles.editor}
+                onSubmit={(e) => {
                   e.preventDefault();
-                  const code = String(
-                    new FormData(e.currentTarget).get("code"),
-                  );
-                  const r = await auth.mfa.challengeAndVerify({
-                    factorId: factor,
-                    code,
+                  run("profile", {
+                    data: Object.fromEntries(new FormData(e.currentTarget)),
                   });
-                  if (r.error) fail();
-                  else
-                    location.assign(s.access.length ? "/yonetim" : "/profil");
                 }}
               >
-                {qr && <img width="210" alt="Doğrulama QR kodu" src={qr} />}
-                <input
-                  name="code"
-                  placeholder="6 haneli kod"
-                  required
-                  pattern="[0-9]{6}"
-                />
-                <button className="btn">Doğrula</button>
+                <div>
+                  <h3>
+                    <UserRound size={18} /> Profil bilgileri
+                  </h3>
+                  <label>
+                    Fotoğraf URL
+                    <input name="avatar" defaultValue={p.avatar} />
+                  </label>
+                  <label>
+                    Biyografi
+                    <textarea name="bio" defaultValue={p.bio} />
+                  </label>
+                  <label>
+                    Sosyal bağlantılar (virgülle ayır)
+                    <input name="social" defaultValue={p.social} />
+                  </label>
+                </div>
+                <div>
+                  <h3>
+                    <LibraryBig size={18} /> Görünüm
+                  </h3>
+                  <label>
+                    Banner URL
+                    <input name="banner" defaultValue={p.banner} />
+                  </label>
+                  <label>
+                    Mağaza bannerı
+                    <select name="bannerItem" defaultValue={p.bannerItem}>
+                      <option value="">Kendi bannerım</option>
+                      {store
+                        .filter(
+                          (x) =>
+                            x.data.type === "Banner" &&
+                            split(p.owned).includes(x.id),
+                        )
+                        .map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.data.title}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>
+                    Çerçeve
+                    <select name="frame" defaultValue={p.frame}>
+                      <option value="">Yok</option>
+                      {store
+                        .filter(
+                          (x) =>
+                            x.data.type !== "Banner" &&
+                            split(p.owned).includes(x.id),
+                        )
+                        .map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.data.title}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+                <label className={profileStyles.privacy}>
+                  <input
+                    type="checkbox"
+                    name="private"
+                    value="Evet"
+                    defaultChecked={p.private === "Evet"}
+                  />{" "}
+                  Profil ayrıntılarını gizle
+                </label>
+                <button className={profileStyles.actionPrimary}>Kaydet</button>
               </form>
-            )}
-            <div className="row">
-              <button
-                onClick={() => auth.signOut({ scope: "others" }).then(done)}
-              >
-                Diğer oturumları kapat
-              </button>
-              <button
-                onClick={() => auth.signOut().then(() => location.reload())}
-              >
-                Çıkış yap
-              </button>
-              {me.role !== "Kurucu" && (
-                <button
-                  onClick={async () => {
-                    if (
-                      prompt(
-                        "Hesabını kalıcı olarak silmek için kullanıcı adını yaz.",
-                      ) === me.username
-                    )
+            </section>
+          </div>
+          <div
+            hidden={profileTab !== "mal"}
+            className={profileStyles.tabContent}
+          >
+            <section className={profileStyles.contentPanel}>
+              <header className={profileStyles.sectionHeader}>
+                <div>
+                  <span className={profileStyles.kicker}>BAĞLI HESAPLAR</span>
+                  <h2>MyAnimeList</h2>
+                  <p>Manga listeni bağla veya mevcut bağlantını yönet.</p>
+                </div>
+                <div className={profileStyles.inlineActions}>
+                  <button
+                    className={profileStyles.actionPrimary}
+                    onClick={() =>
+                      window.location.assign(
+                        new URL("/api/mal", window.location.origin).toString(),
+                      )
+                    }
+                  >
+                    {s.mal ? "Listeyi yenile" : "Hesabımı bağla"}
+                  </button>
+                  {s.mal && (
+                    <button
+                      className={profileStyles.actionSecondary}
+                      onClick={() => run("unlink")}
+                    >
+                      Bağlantıyı kaldır
+                    </button>
+                  )}
+                </div>
+              </header>
+              {s.mal?.length ? (
+                <div className={profileStyles.bookGrid}>
+                  {s.mal.map((x, i) => (
+                    <a
+                      href={safeUrl(x.mal_url)}
+                      key={(x.mal_url || x.title) + i}
+                    >
+                      <img src={art(x.cover)} alt="" loading="lazy" />
+                      <b>{x.title}</b>
+                      {(x.favorite || x.reading) && (
+                        <span>
+                          {x.favorite ? "♥ " : ""}
+                          {x.reading}
+                        </span>
+                      )}
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <div className={profileStyles.empty}>
+                  <Link2 size={28} />
+                  <p>
+                    {s.mal
+                      ? "Bağlı manga listende henüz içerik yok."
+                      : "Henüz MyAnimeList hesabı bağlanmadı."}
+                  </p>
+                </div>
+              )}
+            </section>
+          </div>
+          <div
+            hidden={profileTab !== "security"}
+            className={profileStyles.tabContent}
+          >
+            <section className={profileStyles.contentPanel}>
+              <header className={profileStyles.sectionHeader}>
+                <div>
+                  <span className={profileStyles.kicker}>HESAP KORUMASI</span>
+                  <h2>Oturum ve güvenlik</h2>
+                  <p>İki aşamalı doğrulama ve bağlı oturumlarını yönet.</p>
+                </div>
+              </header>
+              <div className={profileStyles.securityRows}>
+                <div>
+                  <ShieldCheck size={22} />
+                  <div>
+                    <h3>İki aşamalı doğrulama</h3>
+                    <p>Hesabının güvenliğini doğrulama koduyla artır.</p>
+                  </div>
+                  <button
+                    className={profileStyles.actionPrimary}
+                    onClick={async () => {
                       try {
-                        await send("deleteSelf", { confirm: me.username });
-                        location.reload();
+                        const f = await auth.mfa.listFactors();
+                        if (f.error) return fail();
+                        if (f.data?.totp.length) {
+                          setQr("");
+                          setFactor(f.data.totp[0].id);
+                        } else {
+                          const res = await auth.mfa.enroll({
+                            factorType: "totp",
+                          });
+                          if (res.error) return fail();
+                          setQr(res.data.totp.qr_code);
+                          setFactor(res.data.id);
+                        }
                       } catch {
                         fail();
                       }
-                  }}
-                >
-                  Hesabımı sil
-                </button>
-              )}
-            </div>
-          </section>
+                    }}
+                  >
+                    Ayarla / doğrula
+                  </button>
+                </div>
+                {factor && (
+                  <form
+                    className={profileStyles.mfaForm}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const code = String(
+                        new FormData(e.currentTarget).get("code"),
+                      );
+                      const r = await auth.mfa.challengeAndVerify({
+                        factorId: factor,
+                        code,
+                      });
+                      if (r.error) fail();
+                      else {
+                        location.assign(
+                          s.access.length ? "/yonetim" : "/profil",
+                        );
+                      }
+                    }}
+                  >
+                    {qr && <img width="210" alt="Doğrulama QR kodu" src={qr} />}
+                    <label>
+                      Doğrulama kodu
+                      <input
+                        name="code"
+                        placeholder="6 haneli kod"
+                        required
+                        pattern="[0-9]{6}"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                      />
+                    </label>
+                    <button className={profileStyles.actionPrimary}>
+                      Doğrula
+                    </button>
+                  </form>
+                )}
+                <div>
+                  <LogOut size={22} />
+                  <div>
+                    <h3>Diğer oturumlar</h3>
+                    <p>Diğer cihazlardaki oturumlarını kapat.</p>
+                  </div>
+                  <button
+                    className={profileStyles.actionSecondary}
+                    onClick={async () => {
+                      const r = await auth.signOut({ scope: "others" });
+                      if (r.error) fail();
+                      else done();
+                    }}
+                  >
+                    Diğer oturumları kapat
+                  </button>
+                </div>
+                <div>
+                  <LogOut size={22} />
+                  <div>
+                    <h3>Bu oturum</h3>
+                    <p>Güvenli bir şekilde çıkış yap.</p>
+                  </div>
+                  <button
+                    className={profileStyles.actionSecondary}
+                    onClick={async () => {
+                      const r = await auth.signOut();
+                      if (r.error) fail();
+                      else location.reload();
+                    }}
+                  >
+                    Çıkış yap
+                  </button>
+                </div>
+                {me.role !== "Kurucu" && (
+                  <div>
+                    <LockKeyhole size={22} />
+                    <div>
+                      <h3>Hesabımı sil</h3>
+                      <p>Hesabını kalıcı olarak sil. Bu işlem geri alınamaz.</p>
+                    </div>
+                    <button
+                      className={profileStyles.danger}
+                      onClick={async () => {
+                        if (
+                          prompt(
+                            "Hesabını kalıcı olarak silmek için kullanıcı adını yaz.",
+                          ) === me.username
+                        )
+                          try {
+                            await send("deleteSelf", { confirm: me.username });
+                            location.reload();
+                          } catch {
+                            fail();
+                          }
+                      }}
+                    >
+                      Hesabımı sil
+                    </button>
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
         </>
       )}
-    </>
+    </div>
   );
 }

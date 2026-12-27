@@ -3,7 +3,7 @@ import Loading from "./Loading";
 import { useState, useEffect, useRef, useMemo, type ReactNode, type CSSProperties, type ComponentProps } from "react";
 import NextLink from "next/link";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Search,
   Bell,
@@ -33,25 +33,27 @@ import {
 } from "lucide-react";
 import {
   type State,
-  type Fields,
   type Item,
   art,
   read,
   link,
   routes,
-  info,
   split,
   fold,
   shelves,
   categories,
   sections,
-  safeUrl,
 } from "@/lib/model";
 import { local, save, send } from "@/lib/client-data";
 import { artImage, coverSizes } from "@/lib/responsive-art";
 const Community = dynamic(() => import("./Community"), { loading: () => <p role="status">Yorumlar yükleniyor…</p> });
 const MangaReviews = dynamic(() => import("./CommunityFeedback").then(m=>m.MangaReviews), { ssr: false, loading: () => <p role="status">Değerlendirmeler yükleniyor…</p> });
 import detailStyles from "./MangaDetail.module.css";
+import SiteFooter from "./SiteFooter";
+import SupportLauncher from "./SupportLauncher";
+import { supportEnabled } from "@/lib/support-toggle";
+import SiteInformation, { informationPages } from "./SiteInformation";
+import { FORMATS } from "@/lib/catalog";
 import { parseHeroSlides, validHeroImage, type HeroSlide } from "@/lib/hero";
 const Admin = dynamic(() => import("./Admin"), { loading: Loading });
 const Account = dynamic(() => import("./Account"), { loading: Loading });
@@ -120,17 +122,20 @@ function ReviewsWhenVisible({book,user}:{book:string;user?:State["user"]}){
 }
 
 export default function Site({ initial, page, id, admin, children }: Props) {
+  const params = useSearchParams();
+  const requestedFormat = page === "mangalar" && FORMATS.includes(params.get("format") || "") ? params.get("format") || "" : "";
   const [s, set] = useState(initial),
     [overlay, open] = useState(""),
     [q, query] = useState(""),
     [genre, filter] = useState(""),
-    [format, chooseFormat] = useState(""),
+    [format, chooseFormat] = useState(requestedFormat),
     [demographic, chooseDemographic] = useState(""),
     [limit, more] = useState(24),
     [message, msg] = useState(""),
     [newest, sort] = useState(true),
     [volume, vol] = useState(""),
     [term, search] = useState("");
+  useEffect(() => { chooseFormat(requestedFormat); more(24); }, [requestedFormat]);
   const router = useRouter(),
     cfg = s.settings,
     me = s.user;
@@ -204,8 +209,17 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     };
   }, []);
   useEffect(() => {
-    if (id && initial.online && ["manga", "haberler"].includes(page))
+    if (!id || !initial.online || !["manga", "haberler"].includes(page)) return;
+    let sent = false;
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || sent) return;
+      sent = true;
       send("view", { id }).catch(() => {});
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    onVisible();
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [id, initial.online, page]);
   const member = initial.user?.id, authUrl = initial.config?.url, authKey = initial.config?.key;
   useEffect(() => {
@@ -331,12 +345,14 @@ export default function Site({ initial, page, id, admin, children }: Props) {
       </MangaRail>
     );
   }
-  const ranked = (index: number) =>
-    books
-      .filter((x) => s.trend?.[x.id]?.[index])
-      .sort((a, b) => s.trend![b.id][index] - s.trend![a.id][index]);
-  const popular = [...books].filter((x) => (x.views || 0) > 0 || (s.trend?.[x.id]?.[1] || 0) > 0)
-    .sort((a,b) => (b.views || s.trend?.[b.id]?.[1] || 0) - (a.views || s.trend?.[a.id]?.[1] || 0));
+  // Rankings come exclusively from cached server-side engagement aggregates.
+  // Only currently published catalog entries can be rendered, even when a
+  // previously cached recommendation refers to an unpublished item.
+  const rankedBooks = (ids: readonly string[] = []) =>
+    [...new Set(ids)].flatMap(id => {const book=bookMap.get(id);return book?[book]:[]});
+  const popular = rankedBooks(s.algorithm?.popular);
+  const trending = rankedBooks(s.algorithm?.trend);
+  const recommendations = me ? rankedBooks(s.algorithm?.recommended) : [];
   const rated = [...books].filter((x) => Number(x.stars) > 0).sort((a,b)=>Number(b.stars)-Number(a.stars));
   const recentBooks = [...books].sort((a,b)=>(b.created_at || b.publish_at || "").localeCompare(a.created_at || a.publish_at || ""));
   const featured = books
@@ -369,8 +385,8 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     history,
     latest,
     popular,
-    ranked(1),
-    similar([...history, ...books.filter((x) => s.shelf[x.id])]),
+    trending,
+    recommendations,
     recentBooks,
     books.filter((x) => x.data.status === "Devam Ediyor"),
     books.filter((x) => x.data.status === "Tamamlandı"),
@@ -394,7 +410,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
             ? popular
             : books;
   const isCatalog = ["mangalar", "turler", "populer"].includes(page);
-  const formats = ["Manga", "Manhwa", "Manhua", "Webtoon", "One-shot", "Doujinshi", "Light Novel", "Diğer"];
+  const formats = FORMATS;
   const demographics = [...new Set(books.flatMap((x) => split(x.data.demographic)))];
   const results = pool.filter(
     (x) =>
@@ -433,22 +449,9 @@ export default function Site({ initial, page, id, admin, children }: Props) {
         ? shelves
         : genres;
   const community = <Community s={s} subject={id || page} notify={msg} />;
-  const footerText: Fields = {
-    hakkimizda:
-      "Manga Moe, Türkçe çizgi öyküleri okuyabileceğin ve beğendiğin serileri takip edebileceğin bir platform. İlk seçkideki kısa öyküler ve çizimler yapay zekâ desteğiyle hazırlandı.",
-    iletisim: "İletişim adresi henüz paylaşılmadı.",
-    gizlilik:
-      "Misafir okuma konumu, kitaplık ve görünüm tercihlerin bu tarayıcıda saklanır. Bunları tarayıcının site verileri bölümünden silebilirsin.",
-    kvkk: "Veri sorumlusu ve iletişim bilgileri doğrulandığında aydınlatma metni burada yayımlanacak.",
-    kosullar:
-      "İçerikleri yalnızca izin verilen kapsamda kullan. Başkalarının kişisel bilgilerini paylaşma. Yorumlarda spoiler içeren kısımları işaretle.",
-    telif:
-      "Kaldırma talebinde eser adını, ilgili sayfanın adresini ve hak sahipliğini gösteren bilgileri belirt. " +
-      (cfg.iletisim || "İletişim kanalı henüz açıklanmadı."),
-  };
   return (
     <>
-      <header className={page ? undefined : "moe-home-header"}>
+      <header className={page ? "moe-site-header" : "moe-site-header moe-home-header"}>
         <div className="bar">
           {logo}
           <nav>
@@ -757,48 +760,22 @@ export default function Site({ initial, page, id, admin, children }: Props) {
           page,
         ) && <Account s={s} page={page} id={id} notify={msg} />}
         {["talepler", "basvuru"].includes(page) && community}
-        {Object.hasOwn(footerText, page) && (
-          <article>{cfg[page] || footerText[page]}</article>
+        {informationPages.includes(page) && <SiteInformation page={page} settings={cfg}/>}
+        {page === "yeni-bolumler" && (
+          <section className="moe-latest-chapters" aria-label="Son yayımlanan bölümler">
+            <p>Son yayımlanan bölümleri keşfet ve okumaya başla.</p>
+            {[...s.chapters].sort((a,b)=>(b.created_at || "").localeCompare(a.created_at || "")).slice(0,limit).map(chapter => {
+              const book = bookMap.get(chapter.book);
+              return book ? <Link className="entry moe-chapter-link" key={chapter.book+chapter.id} href={read(chapter.book,chapter.id)}>
+                <BookOpen aria-hidden="true" size={22}/><span><strong>{book.data.title}</strong><small>Bölüm {chapter.num}{chapter.title?" · "+chapter.title:""}</small></span><ChevronRight size={18}/>
+              </Link> : null;
+            })}
+            {!s.chapters.length && <p className="empty">Henüz yayımlanmış bölüm yok. <Link href="/mangalar">Kataloğu keşfet.</Link></p>}
+            {s.chapters.length > limit && <button className="btn" onClick={()=>more(limit+24)}>Daha fazla</button>}
+          </section>
         )}
       </main>
-      <footer>
-        <div>
-          {logo}
-          <div className="footlinks">
-            {Object.entries({
-              ...info,
-              talepler: routes.talepler,
-              magaza: "Mağaza",
-              liderler: routes.liderler,
-              kutuphanem: "Kütüphanem",
-              gecmis: "Geçmiş",
-              ...(s.access.length ? { yonetim: "Yönetim" } : {}),
-            }).map(([k, label]) => (
-              <Link key={k} href={"/" + k}>
-                {label}
-              </Link>
-            ))}
-          </div>
-        </div>
-        <div>
-          <span>{cfg.footer || "Manga Moe"}</span>
-          {split(cfg.social)
-            .filter((x) => safeUrl(x))
-            .map((x) => (
-              <a key={x} href={x}>
-                {x.split("/")[2]}
-              </a>
-            ))}
-          {!cfg.social && (
-            <a href="https://www.instagram.com/eternalproductiontr/">
-              Eternal Instagram
-            </a>
-          )}
-          <a href="https://eternalproduction.net">
-            Eternal Production <ArrowUpRight size={14} />
-          </a>
-        </div>
-      </footer>
+      <SiteFooter logo={logo} signedIn={!!me} admin={!!s.access.length}/>
       <div className="dock">
         {mobile.slice(0, s.access.length ? 6 : 5).map(([k, Icon, label]) => (
           <Link className={k === page ? "active" : ""} key={k} href={"/" + k}>
@@ -807,6 +784,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
           </Link>
         ))}
       </div>
+      {!["oku","yonetim"].includes(page) && <SupportLauncher enabled={supportEnabled(cfg.supportConfig)} />}
       {message && (
         <div className="toast" role="status">
           {message}

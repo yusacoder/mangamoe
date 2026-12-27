@@ -498,3 +498,156 @@
 .moe-admin label.moe-admin-search svg {
   flex: 0 0 16px;
 }
+.moe-admin-feature {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.moe-admin-feature h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.moe-admin-rank-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.moe-admin-rank {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.moe-admin-rank li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-bottom: 1px solid #ffffff12;
+}
+.moe-admin-rank li > span {
+  color: #a1a1aa;
+  min-width: 18px;
+  font-size: 13px;
+}
+.moe-admin-rank li > img {
+  width: 32px;
+  height: 45px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.moe-admin-rank li > strong {
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  font-size: 13px;
+}
+.moe-admin-stat-list {
+  display: grid;
+  gap: 8px;
+}
+.moe-admin-stat-record {
+  background: #1b1b20;
+  border: 1px solid #ffffff10;
+  border-radius: 9px;
+  padding: 12px;
+  max-width: none;
+}
+.moe-admin-stat-record > strong {
+  display: block;
+  color: #f4f4f5;
+  font-weight: 600;
+}
+.moe-admin-stat-record dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 0;
+}
+.moe-admin-stat-record dt,
+.moe-admin-unanswered dt {
+  color: #a1a1aa;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.moe-admin-stat-record dd,
+.moe-admin-unanswered dd {
+  margin: 4px 0 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: #f4f4f5;
+  overflow-wrap: anywhere;
+}
+.moe-admin form.moe-admin-settings-form {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  display: grid;
+  gap: 16px;
+}
+.moe-admin-settings-form small {
+  color: #a1a1aa;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.moe-admin-support-question {
+  border-bottom: 1px solid #ffffff15;
+  padding-bottom: 11px;
+}
+.moe-admin-support-row,
+.moe-admin-link-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.moe-admin-support-row .moe-admin-question-toggle {
+  justify-content: space-between;
+  text-align: left;
+  width: 100%;
+  min-height: 46px;
+}
+.moe-admin-question-toggle strong,
+.moe-admin-question-toggle small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.moe-admin-support-question .moe-admin-formgrid {
+  padding: 12px 0 0;
+}
+.moe-admin-link-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+}
+.moe-admin-link-row button {
+  min-height: 40px;
+}
+.moe-admin-unanswered {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.moe-admin-unanswered > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #ffffff12;
+  padding: 7px 0;
+}
+@media (max-width: 650px) {
+  .moe-admin-rank-grid {
+    grid-template-columns: 1fr;
+  }
+  .moe-admin-stat-record dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .moe-admin-link-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .moe-admin-link-row label:first-child {
+    grid-column: 1/-1;
+  }
+}

@@ -67,6 +67,13 @@ export default function Reader({
     tap = useRef(0),
     tapTimer = useRef(0),
     timer = useRef(0);
+  const progressFingerprint = useRef("");
+  const remoteFingerprint = useRef("");
+  const progressPending = useRef(false);
+  const analytics = useRef({opened:false, lastSend:0, seconds:0, seen:new Set<number>(), sentSeen:0, pending:false});
+  const lastInteraction = useRef(0);
+  const readingPaused = useRef(false);
+  const visiblePanels = useRef(new Set<HTMLElement>());
   const record = useRef<Progress>({
     id: book.id,
     chapter: cid,
@@ -92,36 +99,58 @@ export default function Reader({
   },[member,url,key]);
   const vertical = opts.mode === 0 || opts.mode === 3,
     step = opts.mode === 2 ? 2 : 1;
-  const persist = useCallback(
-    (sync = false) => {
-      const p = { ...record.current, time: Date.now() };
-      if (!s.user)
-        save(
-          "progress",
-          [
-            p,
-            ...local<Progress[]>("progress", []).filter(
-              (x) => x.chapter !== cid,
-            ),
-          ].slice(0, 300),
-        );
-      else {
-        save("recent:" + s.user.id + cid, p);
-        if (sync)
-          fetch("/api/mutate", {
-            method: "POST",
-            keepalive: true,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ op: "progress", data: p }),
-          })
-            .then((r) => {
-              if (!r.ok) msg("Konum bu cihaza kaydedildi.");
-            })
-            .catch(() => msg("Konum bu cihaza kaydedildi."));
-      }
-    },
-    [cid, s.user, msg],
-  );
+  // Local bookmarks/position remain responsive. Only changed snapshots sync,
+  // on the periodic batch or lifecycle exit, never on every scroll event.
+  const persist = useCallback((sync = false) => {
+    const value = record.current;
+    const fingerprint = JSON.stringify([value.page, value.offset, value.seen, value.seconds, value.marks]);
+    if (progressFingerprint.current !== fingerprint) {
+      progressFingerprint.current = fingerprint;
+      const p = { ...value, time: Date.now() };
+      record.current.time = p.time;
+      if (member) save("recent:" + member + cid, p);
+      else save("progress", [p, ...local<Progress[]>("progress", []).filter(x => x.chapter !== cid)].slice(0,300));
+    }
+    if (sync && member && !progressPending.current && remoteFingerprint.current !== fingerprint) {
+      progressPending.current = true;
+      remoteFingerprint.current = fingerprint;
+      const data = { ...value };
+      fetch("/api/mutate", {
+        method:"POST", keepalive:true, headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({op:"progress",data}),
+      }).then(r=>{
+        if (!r.ok) throw Error("progress");
+      }).catch(()=>{
+        if (remoteFingerprint.current === fingerprint) remoteFingerprint.current = "";
+        msg("Konum bu cihaza kaydedildi.");
+      }).finally(()=>{progressPending.current=false;});
+    }
+  },[cid,member,msg]);
+
+  const flushEngagement = useCallback((force = false) => {
+    if (!s.online) return;
+    const a = analytics.current;
+    const now = Date.now();
+    if (!a.opened && document.visibilityState !== "visible") return;
+    if (a.pending || (a.opened && !force && now - a.lastSend < 30000)) return;
+    if (a.opened && a.seconds < 1 && a.sentSeen === a.seen.size) return;
+    const opened = !a.opened;
+    const seconds = Math.min(45, Math.floor(a.seconds));
+    const seen = a.seen.size;
+    a.pending = true;
+    a.lastSend = now;
+    // Never replay uncertain time increments after a network failure. The
+    // cumulative observed panel count and deduplicated open can be resent.
+    a.seconds -= seconds;
+    fetch("/api/algorithm", {
+      method:"POST", keepalive:true, headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({book:book.id,chapter:cid,opened,activeSeconds:seconds,seen}),
+    }).then(r=>{
+      if (!r.ok) throw Error("engagement");
+      a.opened = true;
+      a.sentSeen = Math.max(a.sentSeen, seen);
+    }).catch(()=>{}).finally(()=>{a.pending=false;});
+  },[s.online,book.id,cid]);
   const jump = useCallback(
     (n: number, offset = 0) => {
       const i = Math.min(last, Math.max(0, n)),
@@ -145,13 +174,13 @@ export default function Reader({
     const old = saved.find((x) => x.chapter === cid);
     const p = recent && recent.time > (old?.time || 0) ? recent : old;
     if (p) {
-      record.current = p;
-      mark(p.marks);
-      setPage(Math.min(p.page, last));
+      record.current = {...p,page:Math.min(Math.max(0,p.page),last),seen:p.seen.filter(i=>i>=0 && i<=last),marks:p.marks.filter(i=>i>=0 && i<=last)};
+      mark(record.current.marks);
+      setPage(record.current.page);
     }
     config((o) => ({ ...o, ...local("reader:" + book.data.format, {}) }));
     setReady(true);
-    if (s.online) send("view", { id: book.id }).catch(() => {});
+    lastInteraction.current = performance.now();
     return () => {
       clearTimeout(timer.current);
       clearTimeout(tapTimer.current);
@@ -168,33 +197,88 @@ export default function Reader({
   }, [opts, book, ready, jump]);
   useEffect(() => {
     if (!ready) return;
-    const p = record.current;
-    p.seen = [
-      ...new Set([
-        ...p.seen,
-        page,
-        ...(step === 2 && page < last ? [page + 1] : []),
-      ]),
-    ];
-    p.page = page;
-    p.marks = marked;
-    persist();
-    const sync = () => persist(true);
-    const delay = setTimeout(sync, 900);
-    const interval = setInterval(() => {
-      if (!document.hidden) {
-        p.seconds += 5;
-        persist(p.seconds % 30 === 0);
+    record.current.page = page;
+    record.current.marks = marked;
+    const delay = setTimeout(() => persist(), 220);
+    return () => clearTimeout(delay);
+  },[ready,page,marked,persist]);
+
+  useEffect(()=>{readingPaused.current=drawer || comments;},[drawer,comments]);
+
+  // Observe only mounted reader panels; the tick inspects the small visible
+  // set rather than iterating every loaded page on every touch or scroll.
+  const mountedPages = vertical ? "all" : page + ":" + step;
+  useEffect(()=>{
+    if (!ready || !area.current) return;
+    const target = area.current;
+    const visible = visiblePanels.current;
+    visible.clear();
+    if (!("IntersectionObserver" in window)) {
+      for(const node of target.querySelectorAll<HTMLElement>("[data-idx]")) visible.add(node);
+      return ()=>visible.clear();
+    }
+    const observer=new IntersectionObserver(entries=>{
+      for(const entry of entries){
+        const el=entry.target as HTMLElement;
+        if(entry.isIntersecting)visible.add(el);else visible.delete(el);
       }
-    }, 5000);
-    window.addEventListener("pagehide", sync);
-    return () => {
-      clearInterval(interval);
-      clearTimeout(delay);
-      window.removeEventListener("pagehide", sync);
+    },{root:target,threshold:0});
+    for(const node of target.querySelectorAll<HTMLElement>("[data-idx]")) observer.observe(node);
+    return()=>{observer.disconnect();visible.clear();};
+  },[ready,mountedPages]);
+
+  useEffect(()=>{
+    if (!ready) return;
+    lastInteraction.current = performance.now();
+    let lastTick=performance.now();
+    const interact = () => { lastInteraction.current=performance.now(); };
+    let currentVisible = document.visibilityState === "visible";
+    const tick = () => {
+      const now=performance.now();
+      const elapsed=Math.min(2,Math.max(0,(now-lastTick)/1000));
+      lastTick=now;
+      if (!currentVisible || document.visibilityState!=="visible" || readingPaused.current || now-lastInteraction.current > 120000) return;
+      const visible:number[]=[];
+      for(const figure of visiblePanels.current){
+        if(!figure.isConnected || !figure.querySelector('[data-page-loaded="true"]'))continue;
+        const rect=figure.getBoundingClientRect();
+        const height=Math.max(0,Math.min(rect.bottom,window.innerHeight-60)-Math.max(rect.top,60));
+        if(height>=Math.min(120,rect.height*0.25))visible.push(Number(figure.dataset.idx));
+      }
+      if(!visible.length || elapsed<0.75)return;
+      const a=analytics.current;
+      for(const index of visible) if(Number.isInteger(index) && index>=0 && index<=last)a.seen.add(index);
+      const p=record.current;
+      p.seen=[...new Set([...p.seen,...a.seen])].sort((x,y)=>x-y);
+      if(elapsed>=1){ p.seconds+=Math.round(elapsed); a.seconds+=elapsed; }
+      persist();
     };
-  }, [ready, page, marked, persist, last, step]);
-  useEffect(() => () => { if (ready) persist(true); }, [persist, ready]);
+    const batch=()=>{ persist(true); flushEngagement(); };
+    const sample=setInterval(tick,2000);
+    const flush=setInterval(batch,30000);
+    const lifecycle=()=>{
+      // Visibility and pagehide end a foreground session, and do not
+      // count time spent waiting in a background/frozen tab.
+      currentVisible=document.visibilityState==="visible";
+      lastTick=performance.now();
+      if(currentVisible){interact();flushEngagement();}
+      else {persist(true);flushEngagement(true);}
+    };
+    const exit=()=>{persist(true);flushEngagement(true);};
+    for(const event of ["pointerdown","touchstart","keydown","wheel","scroll"]){
+      window.addEventListener(event,interact,{passive:true,capture:true});
+    }
+    document.addEventListener("visibilitychange",lifecycle);
+    window.addEventListener("pagehide",exit);
+    if(currentVisible)flushEngagement();
+    return ()=>{
+      clearInterval(sample);clearInterval(flush);
+      for(const event of ["pointerdown","touchstart","keydown","wheel","scroll"])window.removeEventListener(event,interact,true);
+      document.removeEventListener("visibilitychange",lifecycle);
+      window.removeEventListener("pagehide",exit);
+      exit();
+    };
+  },[ready,persist,flushEngagement,last]);
   function scroll() {
     if (!vertical || !ready) return;
     const a = area.current!,
@@ -213,7 +297,7 @@ export default function Reader({
     setPage(best);
     record.current.page = best;
     clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => persist(true), 400);
+    timer.current = window.setTimeout(() => persist(), 250);
   }
   const full = useCallback(async () => {
     try {
@@ -254,7 +338,7 @@ export default function Reader({
   const change = (part: Partial<typeof opts>) => config({ ...opts, ...part });
   const go = (n: number) => {
     const c = chapters[n];
-    if (c) router.push(read(book.id, c.id));
+    if (c) { persist(true); flushEngagement(true); router.push(read(book.id, c.id)); }
   };
   const scale = (n: number) => magnify(Math.max(1, Math.min(4, n)));
   const distance = (t: React.TouchList) =>
@@ -343,7 +427,7 @@ export default function Reader({
             <select
               aria-label="Bölüm"
               value={cid}
-              onChange={(e) => router.push(read(book.id, e.target.value))}
+              onChange={(e) => {persist(true);flushEngagement(true);router.push(read(book.id,e.target.value));}}
             >
               {chapters.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -355,13 +439,12 @@ export default function Reader({
               aria-label="Yer imi"
               aria-pressed={marked.includes(page)}
               className={marked.includes(page) ? "active" : ""}
-              onClick={() =>
-                mark(
-                  marked.includes(page)
-                    ? marked.filter((i) => i !== page)
-                    : [...marked, page],
-                )
-              }
+              onClick={() => {
+                const next = marked.includes(page) ? marked.filter(i=>i!==page) : [...marked,page];
+                record.current.marks=next;
+                mark(next);
+                persist();
+              }}
             >
               <Bookmark />
             </button>
@@ -542,7 +625,7 @@ function PageImage({panel,index,eager,fit}: {panel:Panel;index:number;eager:bool
     return()=>observer.disconnect();
   },[eager,requested]);
   const ratio=panel.width>0&&panel.height>0?panel.width/panel.height:2/3;
-  return <div ref={frame} className={styles.image} style={{aspectRatio:ratio,maxHeight:fit==="Ekran"?"calc(100dvh - 155px)":undefined}} aria-busy={status==="loading"}>
+  return <div ref={frame} className={styles.image} style={{aspectRatio:ratio,maxHeight:fit==="Ekran"?"calc(100dvh - 155px)":undefined}} aria-busy={status==="loading"} data-page-loaded={status==="loaded"}>
     {status==="loading" && <div className={styles.placeholder} role="status">Sayfa {index+1} yükleniyor…</div>}
     {status==="error" && <div className={styles.placeholder} role="alert"><p>Sayfa {index+1} yüklenemedi.</p><button onClick={()=>{setStatus("loading");retry(n=>n+1)}}><RefreshCw size={17}/> Tekrar dene</button></div>}
     {requested && status!=="error" && <img key={attempt} src={panel.src} alt={"Sayfa "+(index+1)} width={panel.width} height={panel.height} loading="eager" fetchPriority={eager?"auto":"low"} decoding="async" onLoad={()=>setStatus("loaded")} onError={()=>setStatus("error")} style={{width:fit==="Orijinal"?"auto":"100%",maxHeight:fit==="Ekran"?"calc(100dvh - 155px)":undefined,visibility:status==="loaded"?"visible":"hidden"}} />}

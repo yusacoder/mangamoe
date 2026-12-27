@@ -4,10 +4,14 @@ import { unstable_cache, revalidateTag } from "next/cache";
 import { catalogKey, MAL_TTL } from "@/lib/mal-cache-key";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { randomBytes } from "node:crypto";
+import {
+  malOAuthConfig,
+  newMalState,
+  validateMalState,
+  malError,
+} from "@/lib/mal-oauth";
 import type { Fields } from "@/lib/model";
-const client = process.env.MAL_CLIENT_ID,
-  callback = process.env.MAL_CALLBACK;
+const client = process.env.MAL_CLIENT_ID;
 const api = "https://api.myanimelist.net/v2/";
 const fields =
   "id,title,main_picture,alternative_titles,start_date,synopsis,mean,genres,media_type,status,num_volumes,num_chapters,authors";
@@ -178,24 +182,34 @@ export const POST = post(async (v) => {
   }
 });
 export async function GET(req: Request) {
-  if (
-    !active ||
-    !client ||
-    !callback ||
-    new URL(req.url).origin !== new URL(callback).origin
-  )
-    return new Response("MAL bağlantısı henüz yapılandırılmadı.", {
-      status: 503,
-      headers: { "Cache-Control": "private, no-store" },
-    });
+  const config = malOAuthConfig(process.env),
+    url = new URL(req.url);
+  const headers = {
+    "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer",
+  };
+  const finish = (status: string) =>
+    NextResponse.redirect(
+      new URL("/profil?sekme=mal&mal=" + status, url.origin),
+      { headers },
+    );
+  if (!active || !config) return finish("disabled");
+  if (url.origin !== new URL(config.callback).origin) return finish("origin");
+  const { client, secret, callback } = config;
   try {
     const { user, d } = await gate(),
       jar = await cookies(),
-      params = new URL(req.url).searchParams;
-    if (!params.has("code")) {
-      const state = randomBytes(24).toString("hex"),
-        verifier = randomBytes(48).toString("hex");
-      jar.set("moe-mal", [user.id, state, verifier].join("."), {
+      params = url.searchParams;
+    if (
+      params.get("connect") === "1" &&
+      !params.has("code") &&
+      !params.has("error")
+    ) {
+      if (req.headers.get("sec-fetch-site") === "cross-site")
+        return finish("expired");
+      await limit("mal-oauth-start", 8);
+      const { state, verifier, cookie } = newMalState(user.id);
+      jar.set("moe-mal", cookie, {
         secure: true,
         httpOnly: true,
         sameSite: "lax",
@@ -212,73 +226,101 @@ export async function GET(req: Request) {
             redirect_uri: callback,
             state,
           }),
-        { headers: { "Cache-Control": "private, no-store" } },
+        { headers },
       );
     }
-    const [member, state, verifier] = (jar.get("moe-mal")?.value || "").split(
-      ".",
+    const verifier = validateMalState(
+      jar.get("moe-mal")?.value || "",
+      user.id,
+      params.get("state"),
     );
-    jar.delete({ name: "moe-mal", path: "/api/mal" });
-    if (member !== user.id || !state || state !== params.get("state"))
-      throw Error();
+    const member = user.id;
+    // Consume the verifier even when MAL denies the request; never silently
+    // start a fresh authorization in response to an error callback.
+    jar.set("moe-mal", "", {
+      secure: true,
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/api/mal",
+      maxAge: 0,
+    });
+    if (!verifier) return finish("expired");
+    if (params.has("error")) return finish("denied");
+    const code = params.get("code");
+    if (!code || code.length > 2048) return finish("expired");
     const token = await fetch("https://myanimelist.net/v1/oauth2/token", {
       method: "POST",
       cache: "no-store",
       signal: AbortSignal.timeout(12000),
       body: new URLSearchParams({
         client_id: client,
-        client_secret: process.env.MAL_CLIENT_SECRET || "",
-        code: params.get("code")!,
+        client_secret: secret,
+        code,
         code_verifier: verifier,
         grant_type: "authorization_code",
         redirect_uri: callback,
       }),
     });
-    if (!token.ok) throw Error();
-    const headers = {
-      Authorization: "Bearer " + (await token.json()).access_token,
+    if (!token.ok) return finish(malError(token.status));
+    const tokenData = await token.json();
+    if (typeof tokenData.access_token !== "string" || !tokenData.access_token)
+      return finish("unavailable");
+    const bearer = {
+      Authorization: "Bearer " + tokenData.access_token,
     };
     const profile = await fetch(api + "users/@me", {
-      headers,
+      headers: bearer,
       cache: "no-store",
       signal: AbortSignal.timeout(12000),
     });
-    if (!profile.ok) throw Error();
+    if (!profile.ok) return finish(malError(profile.status));
     const { name } = await profile.json(),
       list: Fields[] = [];
+    if (typeof name !== "string" || !name || name.length > 100)
+      return finish("unavailable");
     for (let offset = 0; offset < 5000; offset += 1000) {
       const res = await fetch(
         api +
           "users/@me/mangalist?limit=1000&offset=" +
           offset +
           "&fields=main_picture,list_status",
-        { headers, cache: "no-store", signal: AbortSignal.timeout(12000) },
+        {
+          headers: bearer,
+          cache: "no-store",
+          signal: AbortSignal.timeout(12000),
+        },
       );
-      if (!res.ok) throw Error();
+      if (!res.ok) return finish(malError(res.status));
       const result = await res.json();
       for (const x of result.data)
         list.push(map({ ...x.node, my_list_status: x.list_status }));
       if (!result.paging.next) break;
     }
-    await limit("jikan", 2, 1);
-    const fav = await fetch(
-      "https://api.jikan.moe/v4/users/" +
-        encodeURIComponent(name) +
-        "/favorites",
-      { cache: "no-store", signal: AbortSignal.timeout(12000) },
-    );
-    if (fav.ok)
-      for (const f of (await fav.json()).data.manga) {
-        const entry = list.find((x) => x.mal_id === String(f.mal_id));
-        if (entry) entry.favorite = "Evet";
-        else
-          list.push({
-            title: f.title,
-            cover: f.images.jpg.image_url,
-            mal_url: f.url,
-            favorite: "Evet",
-          });
-      }
+    // Favorites are optional public data. A Jikan outage or quota must not
+    // prevent the official user account and manga list from being linked.
+    try {
+      await limit("jikan", 2, 1);
+      const fav = await fetch(
+        "https://api.jikan.moe/v4/users/" +
+          encodeURIComponent(name) +
+          "/favorites",
+        { cache: "no-store", signal: AbortSignal.timeout(12000) },
+      );
+      if (fav.ok)
+        for (const f of (await fav.json()).data.manga) {
+          const entry = list.find((x) => x.mal_id === String(f.mal_id));
+          if (entry) entry.favorite = "Evet";
+          else
+            list.push({
+              title: f.title,
+              cover: f.images.jpg.image_url,
+              mal_url: f.url,
+              favorite: "Evet",
+            });
+        }
+    } catch {
+      /* Official manga list is still valid. */
+    }
     await d
       .from("mal")
       .upsert({
@@ -288,13 +330,14 @@ export async function GET(req: Request) {
         updated_at: new Date().toISOString(),
       })
       .throwOnError();
-    return NextResponse.redirect(new URL("/profil", req.url), {
-      headers: { "Cache-Control": "private, no-store" },
-    });
-  } catch {
-    return new Response("MAL profili bağlanamadı. Profilinden tekrar dene.", {
-      status: 400,
-      headers: { "Cache-Control": "private, no-store" },
-    });
+    return finish("linked");
+  } catch (error) {
+    return finish(
+      error instanceof Error && error.message === "rate"
+        ? "rate"
+        : error instanceof Error && error.message === "forbidden"
+          ? "session"
+          : "unavailable",
+    );
   }
 }

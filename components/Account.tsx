@@ -37,27 +37,34 @@ export default function Account({
   id: string;
   notify: (m: string) => void;
 }) {
-  const [signup, toggle] = useState(false),
+  const query = useSearchParams();
+  const requestedTab = query.get("sekme");
+  const validTabs = [
+    "overview",
+    "favorites",
+    "history",
+    "read",
+    "planned",
+    "completed",
+    "comments",
+    "reviews",
+    "edit",
+    "mal",
+    "security",
+  ] as const;
+  type ProfileTab = (typeof validTabs)[number];
+  const [signup, toggle] = useState(query.get("kayit") === "1"),
     [busy, setBusy] = useState(false),
     [passwordVisible, setPasswordVisible] = useState(false),
     [authMessage, setAuthMessage] = useState(""),
-    [profileTab, setProfileTab] = useState<
-      | "overview"
-      | "favorites"
-      | "history"
-      | "read"
-      | "planned"
-      | "completed"
-      | "comments"
-      | "reviews"
-      | "edit"
-      | "mal"
-      | "security"
-    >("overview"),
+    [profileTab, setProfileTab] = useState<ProfileTab>(
+      validTabs.includes(requestedTab as ProfileTab)
+        ? (requestedTab as ProfileTab)
+        : "overview",
+    ),
     [qr, setQr] = useState(""),
     [factor, setFactor] = useState(""),
-    router = useRouter(),
-    query = useSearchParams();
+    router = useRouter();
   const me = s.user,
     member =
       !id || me?.username === id ? me : s.people.find((x) => x.username === id);
@@ -394,11 +401,11 @@ export default function Account({
     .filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i)
     .slice(0, 5);
   const profileTabs = [
-    { id: "overview", label: "Genel bakış", icon: LayoutDashboard },
+    { id: "overview", label: "Genel Bakış", icon: LayoutDashboard },
     { id: "favorites", label: "Favoriler", icon: Heart },
     { id: "history", label: "Okuma Geçmişi", icon: Clock3 },
     { id: "read", label: "Okuduklarım", icon: BookOpen },
-    { id: "planned", label: "Okumayı Planladıklarım", icon: BookMarked },
+    { id: "planned", label: "Okuma Listem", icon: BookMarked },
     { id: "completed", label: "Tamamladıklarım", icon: Bookmark },
     { id: "comments", label: "Yorumlarım", icon: Users },
     { id: "reviews", label: "Değerlendirmelerim", icon: BookMarked },
@@ -987,9 +994,13 @@ export default function Account({
                 <div className={profileStyles.inlineActions}>
                   <button
                     className={profileStyles.actionPrimary}
+                    disabled={!s.config?.mal}
                     onClick={() =>
                       window.location.assign(
-                        new URL("/api/mal", window.location.origin).toString(),
+                        new URL(
+                          "/api/mal?connect=1",
+                          window.location.origin,
+                        ).toString(),
                       )
                     }
                   >
@@ -1005,6 +1016,35 @@ export default function Account({
                   )}
                 </div>
               </header>
+              {!s.config?.mal && (
+                <p role="status">
+                  MyAnimeList hesap bağlantısı henüz yapılandırılmadı. Manga
+                  kataloğu çalışmaya devam eder.
+                </p>
+              )}
+              {query.get("mal") && (
+                <p role="status">
+                  {(
+                    {
+                      linked: "MyAnimeList hesabın ve manga listen bağlandı.",
+                      denied: "MyAnimeList bağlantısına izin verilmedi.",
+                      expired:
+                        "Bağlantı oturumu geçersiz veya süresi dolmuş. Tekrar dene.",
+                      rate: "Çok fazla bağlantı isteği gönderildi. Bir süre sonra tekrar dene.",
+                      permission: "MyAnimeList API erişim izni doğrulanamadı.",
+                      missing: "MyAnimeList kaydı bulunamadı.",
+                      origin:
+                        "MyAnimeList dönüş adresi yapılandırması uyuşmuyor.",
+                      session: "Oturumun sona erdi. Yeniden giriş yap.",
+                      disabled:
+                        "MyAnimeList hesap bağlantısı henüz yapılandırılmadı.",
+                      unavailable:
+                        "MyAnimeList geçici olarak bağlanamadı. Tekrar dene.",
+                    } as Record<string, string>
+                  )[query.get("mal")!] ||
+                    "MyAnimeList bağlantısı tamamlanamadı."}
+                </p>
+              )}
               {s.mal?.length ? (
                 <div className={profileStyles.bookGrid}>
                   {s.mal.map((x, i) => (

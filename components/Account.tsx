@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { browser, send } from "@/lib/client";
+import { browser, send, clearPrivateClientState } from "@/lib/client";
 import { art, split, safeUrl, link, read, type State } from "@/lib/model";
 import {
   BookOpen,
@@ -142,7 +142,7 @@ export default function Account({
         </Link>
       </div>
     );
-  const auth = browser(s.config).auth;
+  const auth = () => browser(s.config!).auth;
   if (page === "bildirimler")
     return me ? (
       <>
@@ -184,7 +184,7 @@ export default function Account({
               setBusy(true);
               try {
                 const result = signup
-                  ? await auth.signUp({
+                  ? await auth().signUp({
                       ...credentials,
                       options: {
                         data: { username: String(data.get("username")).trim() },
@@ -194,7 +194,7 @@ export default function Account({
                         ).href,
                       },
                     })
-                  : await auth.signInWithPassword(credentials);
+                  : await auth().signInWithPassword(credentials);
                 if (result.error) {
                   setAuthMessage(
                     signup
@@ -204,8 +204,7 @@ export default function Account({
                   return;
                 }
                 if (result.data.session) {
-                  await send("signin").catch(() => {});
-                  router.replace("/profil");
+                  void send("signin").catch(() => {});
                   router.refresh();
                 } else {
                   setAuthMessage(
@@ -310,7 +309,7 @@ export default function Account({
                   setBusy(true);
                   setAuthMessage("");
                   try {
-                    const result = await auth.signInWithOAuth({
+                    const result = await auth().signInWithOAuth({
                       provider: "google",
                       options: {
                         redirectTo: new URL(
@@ -1059,13 +1058,13 @@ export default function Account({
                     className={profileStyles.actionPrimary}
                     onClick={async () => {
                       try {
-                        const f = await auth.mfa.listFactors();
+                        const f = await auth().mfa.listFactors();
                         if (f.error) return fail();
                         if (f.data?.totp.length) {
                           setQr("");
                           setFactor(f.data.totp[0].id);
                         } else {
-                          const res = await auth.mfa.enroll({
+                          const res = await auth().mfa.enroll({
                             factorType: "totp",
                           });
                           if (res.error) return fail();
@@ -1088,7 +1087,7 @@ export default function Account({
                       const code = String(
                         new FormData(e.currentTarget).get("code"),
                       );
-                      const r = await auth.mfa.challengeAndVerify({
+                      const r = await auth().mfa.challengeAndVerify({
                         factorId: factor,
                         code,
                       });
@@ -1126,7 +1125,7 @@ export default function Account({
                   <button
                     className={profileStyles.actionSecondary}
                     onClick={async () => {
-                      const r = await auth.signOut({ scope: "others" });
+                      const r = await auth().signOut({ scope: "others" });
                       if (r.error) fail();
                       else done();
                     }}
@@ -1143,9 +1142,12 @@ export default function Account({
                   <button
                     className={profileStyles.actionSecondary}
                     onClick={async () => {
-                      const r = await auth.signOut();
+                      const r = await auth().signOut();
                       if (r.error) fail();
-                      else location.reload();
+                      else {
+                        clearPrivateClientState();
+                        location.reload();
+                      }
                     }}
                   >
                     Çıkış yap
@@ -1168,6 +1170,7 @@ export default function Account({
                         )
                           try {
                             await send("deleteSelf", { confirm: me.username });
+                            clearPrivateClientState();
                             location.reload();
                           } catch {
                             fail();

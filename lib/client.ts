@@ -1,31 +1,64 @@
 import { createBrowserClient } from "@supabase/ssr";
-export const browser = (config: { url: string; key: string }) =>
-  createBrowserClient(config.url, config.key);
-export async function send(op: string, body: object = {}, endpoint = "mutate") {
-  const res = await fetch("/api/" + endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ op, ...body }),
-  });
-  if (!res.ok)
-    throw new Error(
-      res.status === 429
-        ? "Çok sık denedin. Biraz bekle."
-        : res.status === 403
-          ? "Oturum veya yetki gerekli."
-          : "İşlem tamamlanamadı. Bilgileri ve bağlantını kontrol et.",
-    );
-  return res.json();
-}
-export function local<T>(key: string, fallback: T): T {
+import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
+import { clearAccountData, transitionAccount } from "./client-session";
+type Config = { url: string; key: string };
+let client: ReturnType<typeof createBrowserClient> | undefined;
+let clientConfig: Config | undefined;
+let unsub: (() => void) | undefined;
+let knownAccount: string | null | undefined;
+export function clearPrivateClientState() {
+  if (typeof window === "undefined") return;
   try {
-    return JSON.parse(localStorage.getItem("moe:" + key) || "null") ?? fallback;
+    clearAccountData(window.localStorage);
+    clearAccountData(window.sessionStorage);
   } catch {
-    return fallback;
+    /* storage can be disabled */
   }
+  knownAccount = null;
 }
-export function save(key: string, data: unknown) {
-  try {
-    localStorage.setItem("moe:" + key, JSON.stringify(data));
-  } catch {}
+export function browser(config: Config) {
+  if (typeof window === "undefined") throw Error("Browser auth is client-only");
+  if (
+    client &&
+    clientConfig?.url === config.url &&
+    clientConfig?.key === config.key
+  )
+    return client;
+  if (client) {
+    unsub?.();
+    void client.removeAllChannels();
+    void client.auth.stopAutoRefresh();
+    clearPrivateClientState();
+  }
+  clientConfig = { ...config };
+  // Explicit project-keyed singleton, avoiding an SDK global that can
+  // accidentally reuse the wrong project if configuration changes.
+  client = createBrowserClient(config.url, config.key, { isSingleton: false });
+  const { data } = client.auth.onAuthStateChange(
+    (event: AuthChangeEvent, session: Session | null) => {
+      if (
+        ![
+          "INITIAL_SESSION",
+          "SIGNED_IN",
+          "SIGNED_OUT",
+          "TOKEN_REFRESHED",
+          "USER_UPDATED",
+        ].includes(event)
+      )
+        return;
+      const next = session?.user?.id || null;
+      try {
+        transitionAccount(window.localStorage, knownAccount, next);
+        transitionAccount(window.sessionStorage, knownAccount, next);
+      } catch {
+        /* account switching cannot depend on storage availability */
+      }
+      const changed = !!knownAccount && knownAccount !== next;
+      knownAccount = next;
+      if (changed) window.dispatchEvent(new Event("moe:account-changed"));
+    },
+  );
+  unsub = () => data.subscription.unsubscribe();
+  return client;
 }
+export { send, local, save } from "./client-data";

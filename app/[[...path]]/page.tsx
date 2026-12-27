@@ -10,8 +10,13 @@ export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ path?: string[] }> };
 export async function generateMetadata({ params }: Props) {
   const { path = [] } = await params,
-    cfg = await settings(),
-    item = (await content()).find((i) => link(i) === "/" + path.join("/"));
+    [cfg, items] = await Promise.all([
+      settings(),
+      path.length === 2 && ["manga", "haberler"].includes(path[0])
+        ? content()
+        : Promise.resolve([]),
+    ]),
+    item = items.find((i) => link(i) === "/" + path.join("/"));
   const title =
       (item?.data.title || routes[path[0]] || "Manga") + " | Manga Moe",
     description =
@@ -55,7 +60,7 @@ export default async function Page({ params }: Props) {
           : 1)
   )
     notFound();
-  const s = await loadState(page, id),
+  const s = await loadState(page, id, cid),
     item = s.items.find(
       (i) =>
         i.id === id && i.kind === (page === "haberler" ? "haber" : "manga"),
@@ -81,6 +86,7 @@ export default async function Page({ params }: Props) {
   if (page === "oku" && item) {
     if (!s.chapters.some((c) => c.book === id && c.id === cid)) notFound();
     const images = await panels(id, cid);
+    if (images === null) notFound();
     if (images.length)
       return (
         <Reader key={cid} state={s} book={item} cid={cid} pages={images} />

@@ -1553,3 +1553,11 @@ main.home > .hero {
   }
   .home .moe-empty-brand { width: 84px; align-self: flex-start; }
 }
+
+/* Preserve the existing cover aspect box while offscreen images wait to load. */
+.cover .moe-cover-loader {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}

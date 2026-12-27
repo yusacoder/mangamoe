@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { invalidatePublic, publicTags } from "@/lib/public-cache";
 import {
   check,
   db,
@@ -6,7 +7,7 @@ import {
   ip,
   limit,
   digest,
-  settings,
+  freshSettings,
   session,
 } from "@/lib/server";
 import { fields, post, slug, str } from "@/lib/http";
@@ -126,6 +127,7 @@ export const POST = post(async (v) => {
       .from("shelf")
       .upsert({ member, book, ...change })
       .throwOnError();
+    invalidatePublic(publicTags.metrics);
     return;
   }
   if (op === "profile") {
@@ -164,6 +166,7 @@ export const POST = post(async (v) => {
     if ((await auth.auth.getUser()).data.user?.id !== member) throw Error();
     const result = await d.auth.admin.deleteUser(member);
     if (result.error) throw Error();
+    invalidatePublic(publicTags.metrics);
     await auth.auth.signOut();
     return;
   }
@@ -362,6 +365,7 @@ export const POST = post(async (v) => {
       throw Error();
     if (op === "remove") {
       await d.from("items").delete().match({ id, kind }).throwOnError();
+      invalidatePublic(publicTags.catalog, publicTags.metrics, publicTags.chapters, publicTags.chapterBook(id));
       return;
     }
     const submitted = fields.parse(v.data);
@@ -387,6 +391,7 @@ export const POST = post(async (v) => {
         .from("items")
         .insert({ ...row, id, author: member })
         .throwOnError();
+    invalidatePublic(publicTags.catalog, ...(existing.data ? [] : [publicTags.metrics]));
   } else if (op === "chapter") {
     const files = z.array(str).min(1).max(500).parse(v.files);
     const data = fields.parse(v.data);
@@ -410,10 +415,12 @@ export const POST = post(async (v) => {
         files,
       }),
     );
+    invalidatePublic(publicTags.chapters, publicTags.chapterBook(data.book));
     await d.rpc("notify_chapters");
-  } else if (op === "removeChapter")
-    await d.from("chapters").delete().eq("id", uuid.parse(id)).throwOnError();
-  else if (op === "settings" || op === "appearance") {
+  } else if (op === "removeChapter") {
+    const deleted = check(await d.from("chapters").delete().eq("id", uuid.parse(id)).select("book"));
+    invalidatePublic(publicTags.chapters, ...deleted.map(c => publicTags.chapterBook(c.book)));
+  } else if (op === "settings" || op === "appearance") {
     const data = fields.parse(v.data);
     if (
       op === "appearance" &&
@@ -461,9 +468,10 @@ export const POST = post(async (v) => {
     }
     await d
       .from("settings")
-      .update({ data: { ...(await settings()), ...data } })
+      .update({ data: { ...(await freshSettings()), ...data } })
       .eq("id", true)
       .throwOnError();
+    invalidatePublic(publicTags.settings);
   } else if (op === "moderate") {
     const q = v.pin
       ? d.from("activity").update({ pinned: v.pin === "yes" })
@@ -495,6 +503,7 @@ export const POST = post(async (v) => {
       .eq("id", id)
       .eq("role", target.role)
       .throwOnError();
+    if (op === "ban") invalidatePublic(publicTags.metrics);
   } else if (op === "permissions") {
     if (["Kurucu", "Üye"].includes(id)) throw Error();
     await d

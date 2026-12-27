@@ -4,6 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
+import { publicCache, publicTags } from "./public-cache";
 import {
   permissions,
   split,
@@ -28,11 +29,20 @@ export const active = !!(
   secret &&
   secret !== key
 );
-export function db() {
-  if (!active) throw Error("offline");
+// A stateless service client is shared only on the server. This client never
+// signs in as a user; cookie-bound sessions remain request-local.
+function createServiceClient() {
   return createClient(url, secret, {
     auth: { autoRefreshToken: false, persistSession: false },
+    global: {
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+    },
   });
+}
+let serviceClient: ReturnType<typeof createServiceClient> | undefined;
+export function db() {
+  if (!active) throw Error("offline");
+  return (serviceClient ??= createServiceClient());
 }
 export async function session() {
   const jar = await cookies();
@@ -149,62 +159,123 @@ export async function guard(req: Request) {
     throw Error("forbidden");
   await limit("api" + (await ip()), 180);
 }
-export const settings = cache(async (): Promise<Fields> =>
+// Mutation read-modify-write and reader security checks bypass shared cache.
+export const freshSettings = cache(async (): Promise<Fields> =>
   active ? check(await db().from("settings").select("data").single()).data : {},
 );
-export const content = cache(async () => {
-  if (!active) return offlineState(env).items;
-  return check(
-    await db()
-      .from("items")
-      .select("*")
-      .lte("publish_at", new Date().toISOString())
-      .order("publish_at", { ascending: false })
-      .limit(1000),
-  ) as State["items"];
-});
+const cachedSettings = publicCache(
+  "settings",
+  ref || "",
+  freshSettings,
+  [publicTags.settings],
+  30,
+);
+export const settings = cache(async (): Promise<Fields> =>
+  active ? cachedSettings() : {},
+);
+const cachedCatalog = publicCache(
+  "catalog",
+  ref || "",
+  async () =>
+    check(
+      await db()
+        .from("items")
+        .select("id,kind,data,author,created_at,publish_at")
+        .lte("publish_at", new Date().toISOString())
+        .order("publish_at", { ascending: false })
+        .limit(1000),
+    ) as State["items"],
+  [publicTags.catalog],
+  30,
+);
+export const content = cache(async () =>
+  active ? cachedCatalog() : offlineState(env).items,
+);
+async function fetchChapters(book?: string) {
+  let query = db()
+    .from("chapters")
+    .select("id,book,num,title,volume,created_at")
+    .lte("publish_at", new Date().toISOString())
+    .order("num")
+    .limit(1000);
+  if (book) query = query.eq("book", book);
+  return check(await query) as State["chapters"];
+}
+const cachedChapters = publicCache(
+  "chapters",
+  ref || "",
+  () => fetchChapters(),
+  [publicTags.chapters],
+  30,
+);
+const bookChapterCache = (book: string) =>
+  publicCache(
+    "chapters:" + book,
+    ref || "",
+    () => fetchChapters(book),
+    [publicTags.chapterBook(book)],
+    30,
+  )();
+const cachedMetrics = publicCache(
+  "metrics",
+  ref || "",
+  async () =>
+    check(
+      await db()
+        .from("metrics")
+        .select("id,views,stars,fans,daily,weekly")
+        .limit(1000),
+    ),
+  [publicTags.metrics],
+  60,
+);
 export async function loadState(
   page: string,
   id: string,
+  chapterId = "",
 ): Promise<State> {
   if (!active) return offlineState(env);
-  const { user, access } = await identity(),
-    d = db(),
-    me = user?.id;
-  const [items, cfg, chapters, metrics, profiles] = await Promise.all([
+  const d = db();
+  const [actor, catalog, cfg, chapters, metrics, profiles] = await Promise.all([
+    identity(),
     content(),
     settings(),
-    d
-      .from("chapters")
-      .select("id,book,num,title,volume,created_at")
-      .lte("publish_at", new Date().toISOString())
-      .order("num"),
-    d.from("metrics").select("*"),
-    [
-      "profil",
-      "ekip",
-      "liderler",
-      "manga",
-      "oku",
-      "haberler",
-      "talepler",
-      "yonetim",
-    ].includes(page)
+    // The full chapter summaries are reused by the catalog and reader
+    // (card first chapter / continue reading links); they contain no panel URL.
+    page === "oku"
+      ? Promise.resolve([] as State["chapters"])
+      : cachedChapters(),
+    cachedMetrics(),
+    ["profil", "ekip", "liderler", "talepler"].includes(page) ||
+    (page === "haberler" && !!id)
       ? d
           .from("members")
           .select("id,username,role,profile,created_at")
           .eq("banned", false)
+          .limit(1000)
       : Promise.resolve({ data: [], error: null }),
   ]);
+  const { user, access } = actor,
+    me = user?.id;
+  // Metrics decorate per-request copies, never shared cache objects.
+  const items = catalog.map((item) => ({ ...item }));
   const itemById = new Map(items.map((i) => [i.id, i])),
     trend: State["trend"] = {};
-  for (const m of check(metrics)) {
+  for (const m of metrics) {
     const i = itemById.get(m.id);
     if (i) {
       Object.assign(i, { views: m.views, stars: m.stars, fans: m.fans });
       trend[i.id] = [m.daily, m.weekly];
     }
   }
+  const detailChapters =
+    (page === "oku" || (page === "manga" && chapters.length >= 1000)) &&
+    itemById.get(id)?.kind === "manga"
+      ? await bookChapterCache(id)
+      : null;
+  const allChapters = detailChapters
+    ? [...chapters.filter((c) => c.book !== id), ...detailChapters]
+    : chapters;
   const s: State = {
     items,
     settings: cfg,
@@ -213,7 +284,7 @@ export async function loadState(
     user,
     access,
     trend,
-    chapters: check(chapters).filter((c) => itemById.has(c.book)),
+    chapters: allChapters.filter((c) => itemById.has(c.book)),
     people: check(profiles).map((p) => ({
       ...p,
       profile: p.profile.private === "Evet" && p.id !== me ? {} : p.profile,
@@ -238,12 +309,20 @@ export async function loadState(
   }
   if (me) {
     const [progress, shelf, alerts, mal, gifts] = await Promise.all([
-      d
-        .from("progress")
-        .select("data")
-        .eq("member", me)
-        .order("updated_at", { ascending: false }),
-      d.from("shelf").select("*").eq("member", me),
+      page === "oku" && chapterId
+        ? d
+            .from("progress")
+            .select("data")
+            .eq("member", me)
+            .eq("chapter", chapterId)
+        : d
+            .from("progress")
+            .select("data")
+            .eq("member", me)
+            .order("updated_at", { ascending: false }),
+      page === "oku"
+        ? Promise.resolve({ data: [], error: null })
+        : d.from("shelf").select("book,status").eq("member", me),
       d
         .from("alerts")
         .select("id,body,seen")
@@ -253,7 +332,9 @@ export async function loadState(
       page === "profil" && (!id || id === user?.username)
         ? d.from("mal").select("list").eq("member", me).maybeSingle()
         : Promise.resolve({ data: null }),
-      d.from("gifts").select("item").eq("member", me),
+      page === "profil" || page === "magaza"
+        ? d.from("gifts").select("item").eq("member", me)
+        : Promise.resolve({ data: [], error: null }),
     ]);
     s.progress = check(progress).map((x) => x.data);
     s.shelf = Object.fromEntries(
@@ -299,9 +380,7 @@ export async function loadState(
       s.profileReviews = check(reviews);
     }
   }
-  if (
-    ["manga", "haberler", "oku", "talepler", "profil", "ekip"].includes(page)
-  ) {
+  if (["talepler", "profil"].includes(page) || (page === "haberler" && !!id)) {
     const activity = check(
       await d
         .from("activity")
@@ -323,7 +402,10 @@ export async function loadState(
           !blocked.has(a.member) &&
           (a.kind === "block"
             ? a.member === me
-            : a.kind !== "comment" || (page === "haberler" && a.subject === id && itemById.get(id)?.kind === "haber")),
+            : a.kind !== "comment" ||
+              (page === "haberler" &&
+                a.subject === id &&
+                itemById.get(id)?.kind === "haber")),
       )
       .map((a) => ({
         ...a,
@@ -332,29 +414,40 @@ export async function loadState(
   }
   return s;
 }
-export async function panels(book: string, cid: string): Promise<Panel[]> {
+export async function panels(
+  book: string,
+  cid: string,
+): Promise<Panel[] | null> {
   if (!active) return offlinePanels(env, book, cid);
-  const { user } = await identity();
-  if ((await settings()).members === "Evet" && !user) return [];
+  const [{ user, owner }, cfg] = await Promise.all([
+    identity(),
+    freshSettings(),
+  ]);
+  if (
+    (cfg.members === "Evet" && !user) ||
+    (cfg.maintenance === "Evet" && !owner)
+  )
+    return [];
   const d = db(),
     now = new Date().toISOString();
-  check(
-    await d
+  // Never trust cached publication summaries to authorize actual reader panels.
+  const [chapter, item] = await Promise.all([
+    d
       .from("chapters")
       .select("id")
       .eq("book", book)
       .eq("id", cid)
       .lte("publish_at", now)
-      .single(),
-  );
-  check(
-    await d
+      .maybeSingle(),
+    d
       .from("items")
       .select("id")
       .eq("id", book)
       .lte("publish_at", now)
-      .single(),
-  );
+      .maybeSingle(),
+  ]);
+  if (chapter.error || item.error) throw Error("database");
+  if (!chapter.data || !item.data) return null;
   const files = check(
     await d
       .from("pages")

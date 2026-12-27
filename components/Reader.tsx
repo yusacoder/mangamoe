@@ -1,6 +1,7 @@
 "use client";
 import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   ChevronLeft,
@@ -23,8 +24,8 @@ import {
   type Progress,
   type Panel,
 } from "@/lib/model";
-import { local, save, send } from "@/lib/client";
-import { ChapterComments } from "./CommunityFeedback";
+import { local, save, send } from "@/lib/client-data";
+const ChapterComments=dynamic(()=>import("./CommunityFeedback").then(m=>m.ChapterComments),{ssr:false,loading:()=> <p role="status">Yorumlar yükleniyor…</p>});
 import styles from "./Reader.module.css";
 const modes = ["Dikey", "Tek sayfa", "Çift sayfa", "Webtoon"];
 export default function Reader({
@@ -76,6 +77,19 @@ export default function Reader({
     seconds: 0,
     marks: [],
   });
+  const [saveData,setSaveData]=useState(false);
+  useEffect(()=>{
+    const connection=(navigator as Navigator&{connection?:{saveData?:boolean;effectiveType?:string}}).connection;
+    setSaveData(!!connection?.saveData || ["slow-2g","2g"].includes(connection?.effectiveType||""));
+  },[]);
+  const member=s.user?.id, url=s.config?.url, key=s.config?.key;
+  useEffect(()=>{
+    if(!member||!url||!key)return;
+    const reset=()=>window.location.reload();
+    window.addEventListener("moe:account-changed",reset);
+    import("@/lib/client").then(({browser})=>browser({url,key})).catch(()=>{});
+    return()=>window.removeEventListener("moe:account-changed",reset);
+  },[member,url,key]);
   const vertical = opts.mode === 0 || opts.mode === 3,
     step = opts.mode === 2 ? 2 : 1;
   const persist = useCallback(
@@ -308,21 +322,21 @@ export default function Reader({
                 data-idx={i}
                 style={{ flex: vertical ? "none" : 1 }}
               >
-                <PageImage panel={p} index={i} eager={Math.abs(i - page) < 3} fit={opts.fit} />
+                <PageImage panel={p} index={i} eager={i>=page && i<page+step} fit={opts.fit} />
                 {p.text && <figcaption>{p.text}</figcaption>}
               </figure>
             ) : null,
           )}
         </div>
-        {!vertical && pages[page + step] && (
-          <img hidden src={pages[page + step].src} alt="" />
+        {!vertical && !saveData && pages[page + step] && (
+          <img hidden src={pages[page + step].src} alt="" fetchPriority="low" decoding="async"/>
         )}
       </div>
       {!tools && <button aria-label="Okuma araçlarını göster" className={styles.restore} onClick={()=>show(true)}><Settings2 size={20}/></button>}
       {tools && (
         <>
           <div className="readtop">
-            <Link href={link(book)} aria-label="Seriye dön">
+            <Link href={link(book)} prefetch={false} aria-label="Seriye dön">
               <ArrowLeft />
             </Link>
             <strong title={book.data.title}>{book.data.title}</strong>
@@ -518,10 +532,19 @@ export default function Reader({
 function PageImage({panel,index,eager,fit}: {panel:Panel;index:number;eager:boolean;fit:string}) {
   const [status,setStatus]=useState<"loading"|"loaded"|"error">("loading");
   const [attempt,retry]=useState(0);
+  const [requested,setRequested]=useState(eager);
+  const frame=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(requested)return;
+    if(eager || !frame.current || !("IntersectionObserver" in window)){setRequested(true);return;}
+    const observer=new IntersectionObserver(([entry])=>{if(entry.isIntersecting){setRequested(true);observer.disconnect()}},{rootMargin:"350px 0px"});
+    observer.observe(frame.current);
+    return()=>observer.disconnect();
+  },[eager,requested]);
   const ratio=panel.width>0&&panel.height>0?panel.width/panel.height:2/3;
-  return <div className={styles.image} style={{aspectRatio:ratio,maxHeight:fit==="Ekran"?"calc(100dvh - 155px)":undefined}} aria-busy={status==="loading"}>
+  return <div ref={frame} className={styles.image} style={{aspectRatio:ratio,maxHeight:fit==="Ekran"?"calc(100dvh - 155px)":undefined}} aria-busy={status==="loading"}>
     {status==="loading" && <div className={styles.placeholder} role="status">Sayfa {index+1} yükleniyor…</div>}
     {status==="error" && <div className={styles.placeholder} role="alert"><p>Sayfa {index+1} yüklenemedi.</p><button onClick={()=>{setStatus("loading");retry(n=>n+1)}}><RefreshCw size={17}/> Tekrar dene</button></div>}
-    {status!=="error" && <img key={attempt} src={panel.src} alt={"Sayfa "+(index+1)} width={panel.width} height={panel.height} loading={eager?"eager":"lazy"} decoding="async" onLoad={()=>setStatus("loaded")} onError={()=>setStatus("error")} style={{width:fit==="Orijinal"?"auto":"100%",maxHeight:fit==="Ekran"?"calc(100dvh - 155px)":undefined,visibility:status==="loaded"?"visible":"hidden"}} />}
+    {requested && status!=="error" && <img key={attempt} src={panel.src} alt={"Sayfa "+(index+1)} width={panel.width} height={panel.height} loading="eager" fetchPriority={eager?"auto":"low"} decoding="async" onLoad={()=>setStatus("loaded")} onError={()=>setStatus("error")} style={{width:fit==="Orijinal"?"auto":"100%",maxHeight:fit==="Ekran"?"calc(100dvh - 155px)":undefined,visibility:status==="loaded"?"visible":"hidden"}} />}
   </div>;
 }

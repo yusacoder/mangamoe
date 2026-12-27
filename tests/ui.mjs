@@ -19,6 +19,8 @@ try {
       hasTouch: width < 900,
     });
     p.setDefaultTimeout(4500);
+    const prefetchRequests=[];
+    p.on("request", req => { if(req.url().includes("_rsc="))prefetchRequests.push(req.url()); });
     p.on("pageerror", (e) => errors.push(String(e)));
     p.on("console", (m) => {
       if (m.type() === "error") console.log(m.text().slice(0, 160));
@@ -30,6 +32,12 @@ try {
         .evaluateAll((els) => els.map((x) => x.pathname)))
         links.add(url);
     };
+    assert.equal(prefetchRequests.length,0,"no speculative initial RSC fetches");
+    const heroImage = p.locator(".hero picture img");
+    await p.waitForFunction(el=>el.complete && el.naturalWidth>0,await heroImage.elementHandle());
+    const selected=await heroImage.evaluate(el=>{const u=new URL(el.currentSrc,location.origin);return {path:u.pathname,source:u.searchParams.get("url")};});
+    assert.equal(selected.path,"/_next/image");
+    assert.equal(selected.source,width<680?"/cover-0.webp":"/ronin.webp");
     await collect();
     if (process.env.SHOTS)
       await p.screenshot({ path: "../screen" + width + ".jpg" });
@@ -129,6 +137,9 @@ try {
     console.log(width, "OK");
   }
   const ctx = await browser.newContext();
+  const rejected=await ctx.request.get(base+"/_next/image?url=%2Fapi%2Fmutate&w=640&q=85");
+  assert.equal(rejected.status(),400,"image optimizer must reject arbitrary application routes");
+
   for (const path of [
     "/robots.txt",
     "/manifest.webmanifest",

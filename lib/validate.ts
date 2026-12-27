@@ -1,3 +1,4 @@
+import { approvedUrl } from "./sources.ts";
 import sharp from "sharp";
 import { createHash } from "node:crypto";
 import { resolve4 } from "node:dns/promises";
@@ -29,17 +30,7 @@ export async function validate(buf: Buffer) {
   };
 }
 export async function remote(src: string) {
-  const u = new URL(src);
-  if (
-    u.protocol !== "https:" ||
-    u.port ||
-    u.username ||
-    u.password ||
-    !process.env.MOE_IMPORT_HOSTS?.split(",")
-      .map((s) => s.trim())
-      .includes(u.hostname)
-  )
-    throw Error("host");
+  const u = new URL(approvedUrl(src));
   const [address] = await resolve4(u.hostname);
   if (!address || ipaddr.parse(address).range() !== "unicast")
     throw Error("ip");

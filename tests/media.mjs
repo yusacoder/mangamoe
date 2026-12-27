@@ -49,3 +49,38 @@ test("Long webtoon dimensions are retained", async () => {
   assert.equal(result.info.height, 17500);
   assert.equal(result.info.format, "png");
 });
+import { resolveSources, approvedUrl } from "../lib/sources.ts";
+test("Direct links skip Storage, mixed chapters sign only local pages in original order", async () => {
+  const old = process.env.MOE_IMPORT_HOSTS;
+  try {
+    process.env.MOE_IMPORT_HOSTS = "images.example.org";
+    const direct = {
+      path: "link:a",
+      source_url: "https://images.example.org/1.png",
+    };
+    assert.deepEqual(
+      await resolveSources([direct], async () => assert.fail("Storage called")),
+      [direct.source_url],
+    );
+    assert.deepEqual(
+      await resolveSources(
+        [{ path: "a" }, direct, { path: "b" }],
+        async (paths) => {
+          assert.deepEqual(paths, ["a", "b"]);
+          return ["signedA", "signedB"];
+        },
+      ),
+      ["signedA", direct.source_url, "signedB"],
+    );
+    for (const url of [
+      "http://images.example.org/1.png",
+      "https://other.example.org/1.png",
+      "https://user@images.example.org/a",
+      "https://images.example.org:8443/a",
+    ])
+      assert.throws(() => approvedUrl(url));
+  } finally {
+    if (old == null) delete process.env.MOE_IMPORT_HOSTS;
+    else process.env.MOE_IMPORT_HOSTS = old;
+  }
+});

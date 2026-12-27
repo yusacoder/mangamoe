@@ -358,7 +358,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   const community = <Community s={s} subject={id || page} notify={msg} />;
   const footerText: Fields = {
     hakkimizda:
-      "Manga Moe, Türkçe çizgi öyküleri okuyabileceğin ve beğendiğin serileri takip edebileceğin bir platform. Önizleme seçkisindeki kısa öyküler ve çizimler yapay zekâ desteğiyle hazırlandı.",
+      "Manga Moe, Türkçe çizgi öyküleri okuyabileceğin ve beğendiğin serileri takip edebileceğin bir platform. İlk seçkideki kısa öyküler ve çizimler yapay zekâ desteğiyle hazırlandı.",
     iletisim: "İletişim adresi henüz paylaşılmadı.",
     gizlilik:
       "Misafir okuma konumu, kitaplık ve görünüm tercihlerin bu tarayıcıda saklanır. Bunları tarayıcının site verileri bölümünden silebilirsin.",

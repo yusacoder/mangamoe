@@ -9,6 +9,9 @@ test("Fresh database / emulated Supabase schemas", async (t) => {
     `create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema storage;create function auth.uid() returns uuid language sql as 'select null::uuid';create table auth.users(id uuid primary key default gen_random_uuid(),email_confirmed_at timestamptz,raw_user_meta_data jsonb);create table storage.buckets(id text,name text,public boolean,file_size_limit int,allowed_mime_types text[]);`,
   );
   await db.exec(readFileSync("supabase/migrations/001_moe.sql", "utf8"));
+  await db.exec(
+    readFileSync("supabase/migrations/002_linked_pages.sql", "utf8"),
+  );
   await t.test("UUID only + confirmed email + immutable founder", async () => {
     await assert.rejects(
       db.exec(
@@ -30,7 +33,7 @@ test("Fresh database / emulated Supabase schemas", async (t) => {
   });
   await t.test("Atomic publishing + duplicate protection", async () => {
     await db.exec(
-      `insert into items(id,kind,data) values ('one','manga','{"mal_id":"23"}');insert into media values('x',null,1,1,12,'a');select save_chapter('one',1,'first','1',now(),array['x']);`,
+      `insert into items(id,kind,data) values ('one','manga','{"mal_id":"23"}');insert into media(path,owner_id,width,height,bytes,hash) values('x',null,1,1,12,'a');select save_chapter('one',1,'first','1',now(),array['x']);`,
     );
     for (const q of [
       `insert into items(id,kind,data) values ('two','manga','{"mal_id":"023"}')`,
@@ -77,6 +80,22 @@ test("Fresh database / emulated Supabase schemas", async (t) => {
       "update chapters set publish_at=now();select notify_chapters();select notify_chapters()",
     );
     assert.equal((await db.query("select * from alerts")).rows.length, 1);
+  });
+  await t.test("Direct links only store metadata", async () => {
+    await db.exec(
+      "insert into media(path,width,height,bytes,hash,source_url) values ('link:a',800,900,0,'link:a','https://images.example.org/a.png');select save_chapter('one',2,'mixed','1',now(),array['link:a','x']);",
+    );
+    assert.deepEqual(
+      (
+        await db.query(
+          "select path from pages join chapters c on c.id=chapter where num=2 order by position",
+        )
+      ).rows.map((x) => x.path),
+      ["link:a", "x"],
+    );
+    await assert.rejects(
+      db.exec("update media set bytes=1 where path='link:a'"),
+    );
   });
   await db.close();
 });

@@ -11,6 +11,7 @@ type FileRow = {
   bytes: number;
   file?: File;
   url?: string;
+  copy?: boolean;
   path?: string;
   error?: boolean;
   pct: number;
@@ -75,6 +76,7 @@ export default function Uploader({
 }) {
   const [list, set] = useState<FileRow[]>([]),
     [urls, input] = useState(""),
+    [copy, setCopy] = useState(false),
     [busy, lock] = useState(false),
     [err, warn] = useState(""),
     [data, edit] = useState<Fields>({
@@ -134,7 +136,7 @@ export default function Uploader({
         try {
           const result = x.file
             ? await upload(x.file, (pct) => patch(i, { pct }))
-            : await send("import", { url: x.url }, "media");
+            : await send(x.copy ? "import" : "link", { url: x.url }, "media");
           patch(i, { ...result, pct: 100, error: false });
         } catch {
           patch(i, { error: true });
@@ -144,7 +146,9 @@ export default function Uploader({
   async function stored(path: string) {
     const { signedUrl } = await send("preview", { path }, "media");
     return {
-      name: path.slice(0, 10),
+      name: path.startsWith("link:")
+        ? "Harici · " + new URL(signedUrl).hostname
+        : path.slice(0, 10),
       path,
       src: signedUrl,
       pct: 100,
@@ -269,6 +273,20 @@ export default function Uploader({
             onChange={(e) => add([...(e.target.files || [])])}
           />
         </label>
+        <h3>Bağlantıdan sayfa ekle</h3>
+        <select
+          aria-label="Görsel kaynağı"
+          value={copy ? "copy" : "direct"}
+          onChange={(e) => setCopy(e.target.value === "copy")}
+        >
+          <option value="direct">Doğrudan bağlantı · 0 MB Storage</option>
+          <option value="copy">Supabase Storage’a kopyala</option>
+        </select>
+        <small>
+          {copy
+            ? "Görseller doğrulanır ve özel depolama alanına kaydedilir."
+            : "Yalnızca kalıcı, herkese açık görsel adreslerini kullan. Okuyucu kaynak siteye bağlanır. Kaynak silinirse sayfa açılmaz."}
+        </small>
         <textarea
           placeholder="İzinli HTTPS görselleri · her satıra bir URL"
           value={urls}
@@ -284,7 +302,8 @@ export default function Uploader({
                   .split(/\s+/)
                   .filter(Boolean)
                   .map((url) => ({
-                    name: url,
+                    name: (copy ? "Kopya · " : "Bağlantı · ") + url,
+                    copy,
                     url,
                     src: "",
                     pct: 0,
@@ -306,12 +325,14 @@ export default function Uploader({
           }
         >
           <option value="" disabled>
-            Depodan ekle
+            Kayıtlı sayfalardan ekle
           </option>
           {rows.media?.map((m) => (
             <option key={String(m.path)} value={String(m.path)}>
-              {String(m.path).slice(0, 12)} · {String(m.width)}×
-              {String(m.height)}
+              {m.source_url
+                ? "Bağlantı · " + new URL(String(m.source_url)).hostname
+                : String(m.path).slice(0, 12)}{" "}
+              · {String(m.width)}×{String(m.height)}
             </option>
           ))}
         </select>
@@ -333,7 +354,10 @@ export default function Uploader({
           >
             {x.src && <img alt="" src={art(x.src)} />}
             <small style={{ overflowWrap: "anywhere" }}>
-              {i + 1}. {x.name} · {x.error ? "Başarısız" : x.pct + "%"}
+              {i + 1}. {x.name} ·{" "}
+              {x.error
+                ? "Başarısız · Kaynağı ve izinli alan adlarını kontrol edip tekrar dene"
+                : x.pct + "%"}
             </small>
             <button
               type="button"
@@ -380,7 +404,7 @@ export default function Uploader({
         {duplicate && <p>Aynı görsel iki kez kullanılmış.</p>}
         {err}
         <button className="chip" type="button" onClick={process}>
-          Yükle / Yarım kalanları yeniden dene
+          Bağlantıları doğrula ve dosyaları yükle
         </button>
         <select {...control("state")}>
           <option>Taslak</option>

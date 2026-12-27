@@ -1,3 +1,4 @@
+import { resolveSources } from "./sources";
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
@@ -324,17 +325,25 @@ export async function panels(book: string, cid: string): Promise<Panel[]> {
   const files = check(
     await d
       .from("pages")
-      .select("path,media(width,height)")
+      .select("path,media(width,height,source_url)")
       .eq("chapter", cid)
       .order("position"),
   );
   const { pageStorage } = await import("./storage");
-  const signed = await pageStorage.sign(
-    files.map((x) => x.path),
-    3600,
+  const entries = files.map((f) => ({
+    path: f.path,
+    ...(f.media as unknown as {
+      width: number;
+      height: number;
+      source_url: string | null;
+    }),
+  }));
+  const sources = await resolveSources(entries, (paths) =>
+    pageStorage.sign(paths, 3600),
   );
-  return files.map((x, i) => ({
-    ...(x.media as unknown as { width: number; height: number }),
-    src: signed[i],
+  return entries.map(({ width, height }, i) => ({
+    width,
+    height,
+    src: sources[i],
   }));
 }

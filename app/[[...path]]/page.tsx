@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { read } from "@/lib/model";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { settings, content, loadState, panels, identity } from "@/lib/server";
@@ -79,6 +81,10 @@ export default async function Page({ params }: Props) {
   )
     notFound();
   if (page === "oku" && item) {
+    if (s.online && cid === id + "-1") {
+      const first = s.chapters.find((c) => c.book === id && c.num === 1);
+      if (first) redirect(read(id, first.id));
+    }
     if (!s.chapters.some((c) => c.book === id && c.id === cid)) notFound();
     const images = await panels(id, cid);
     if (images.length)

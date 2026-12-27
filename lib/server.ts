@@ -325,7 +325,7 @@ export async function panels(book: string, cid: string): Promise<Panel[]> {
   const files = check(
     await d
       .from("pages")
-      .select("path,media(width,height,source_url)")
+      .select("path,media(width,height,source_url,caption)")
       .eq("chapter", cid)
       .order("position"),
   );
@@ -336,14 +336,16 @@ export async function panels(book: string, cid: string): Promise<Panel[]> {
       width: number;
       height: number;
       source_url: string | null;
+      caption: string | null;
     }),
   }));
   const sources = await resolveSources(entries, (paths) =>
     pageStorage.sign(paths, 3600),
   );
-  return entries.map(({ width, height }, i) => ({
+  return entries.map(({ width, height, caption }, i) => ({
     width,
     height,
     src: sources[i],
+    text: caption || undefined,
   }));
 }

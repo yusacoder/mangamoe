@@ -501,7 +501,10 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                   <p>İlk seriler burada yayımlanacak.</p>
                 </div>
               )
-            ) : !s.online && [6, 8].includes(i) && home.includes(2) ? null : (
+            ) : [6, 8].includes(i) &&
+              home.includes(2) &&
+              all[i].length === latest.length &&
+              all[i].every((x) => latest.includes(x)) ? null : (
               row(
                 sections[i],
                 all[i],

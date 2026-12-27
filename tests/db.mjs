@@ -99,3 +99,30 @@ test("Fresh database / emulated Supabase schemas", async (t) => {
   });
   await db.close();
 });
+test("Initial catalogue preserves stories and captions without consuming Storage", async () => {
+  const fresh = new PGlite();
+  try {
+    await fresh.exec(
+      "create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema storage;create function auth.uid() returns uuid language sql as 'select null::uuid';create table auth.users(id uuid primary key default gen_random_uuid(),email_confirmed_at timestamptz,raw_user_meta_data jsonb);create table storage.buckets(id text,name text,public boolean,file_size_limit int,allowed_mime_types text[]);",
+    );
+    for (const path of [
+      "migrations/001_moe",
+      "migrations/002_linked_pages",
+      "migrations/003_captions",
+      "initial-catalog",
+    ])
+      await fresh.exec(readFileSync("supabase/" + path + ".sql", "utf8"));
+    const count = async (table) =>
+      Number(
+        (await fresh.query("select count(*) from " + table)).rows[0].count,
+      );
+    assert.equal(await count("items"), 7);
+    assert.equal(await count("chapters"), 6);
+    assert.equal(
+      await count("media where bytes=0 and caption is not null"),
+      24,
+    );
+  } finally {
+    await fresh.close();
+  }
+});

@@ -9,7 +9,7 @@
     "test:ui": "node tests/ui.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 tests/db.mjs tests/media.mjs tests/community.mjs tests/profile-media.mjs tests/hero.mjs"
+    "test": "node --test --test-concurrency=1 tests/db.mjs tests/media.mjs tests/community.mjs tests/profile-media.mjs tests/hero.mjs tests/client-cache.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",

@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { State } from "@/lib/model";
-import { send } from "@/lib/client";
+import { send } from "@/lib/client-data";
 export default function Community({
   s,
   subject,

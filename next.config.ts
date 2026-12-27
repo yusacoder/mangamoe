@@ -1,6 +1,14 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
   poweredByHeader: false,
+  images: {
+    // Only known static public art; never optimize arbitrary remote/signed URLs.
+    localPatterns: ["/ronin.webp", ...Array.from({length:6},(_,i)=>"/cover-"+i+".webp")]
+      .map(pathname=>({pathname,search:""})),
+    remotePatterns: [],
+    qualities: [75,85],
+    minimumCacheTTL: 86400,
+  },
   async headers() {
     return [
       {

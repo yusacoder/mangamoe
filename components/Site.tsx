@@ -1,7 +1,7 @@
 "use client";
 import Loading from "./Loading";
-import { useState, useEffect, useRef, type ReactNode, type CSSProperties } from "react";
-import Link from "next/link";
+import { useState, useEffect, useRef, useMemo, type ReactNode, type CSSProperties, type ComponentProps } from "react";
+import NextLink from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
@@ -47,9 +47,10 @@ import {
   sections,
   safeUrl,
 } from "@/lib/model";
-import { local, save, send, browser } from "@/lib/client";
-import Community from "./Community";
-import { MangaReviews } from "./CommunityFeedback";
+import { local, save, send } from "@/lib/client-data";
+import { artImage, coverSizes } from "@/lib/responsive-art";
+const Community = dynamic(() => import("./Community"), { loading: () => <p role="status">Yorumlar yükleniyor…</p> });
+const MangaReviews = dynamic(() => import("./CommunityFeedback").then(m=>m.MangaReviews), { ssr: false, loading: () => <p role="status">Değerlendirmeler yükleniyor…</p> });
 import detailStyles from "./MangaDetail.module.css";
 import { parseHeroSlides, validHeroImage, type HeroSlide } from "@/lib/hero";
 const Admin = dynamic(() => import("./Admin"), { loading: Loading });
@@ -70,6 +71,54 @@ const mobile = [
   ["profil", UserRound, "Profilim"],
   ["yonetim", Shield, "Yönetim"],
 ] as const;
+// Visible catalog/footer/reader links must not speculatively execute full dynamic routes.
+function Link(props:ComponentProps<typeof NextLink>){
+  return <NextLink {...props} prefetch={false}/>;
+}
+function CatalogLink({children,href,intent,...props}:ComponentProps<typeof NextLink>&{intent:boolean}){
+  const router=useRouter();
+  const wait=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const clear=()=>{if(wait.current)clearTimeout(wait.current);wait.current=null;};
+  useEffect(()=>()=>{if(wait.current)clearTimeout(wait.current)},[]);
+  const warm=()=>{
+    if(!intent || typeof href!=="string" || !(matchMedia("(hover: hover) and (pointer:fine)").matches))return;
+    if((navigator as Navigator&{connection?:{saveData?:boolean;effectiveType?:string}}).connection?.saveData)return;
+    clear();wait.current=setTimeout(()=>void router.prefetch(href),180);
+  };
+  return <Link {...props} href={href} onMouseEnter={warm} onMouseLeave={clear} onClick={clear}>{children}</Link>;
+}
+
+/** Native observers prevent the browser's large lazy-loading threshold from
+ * downloading an entire horizontally scrolling catalog before it is seen. */
+function DeferredCover({src,priority=false,news=false}:{src:string;priority?:boolean;news?:boolean}){
+  const [visible,setVisible]=useState(priority);
+  const host=useRef<HTMLSpanElement>(null);
+  useEffect(()=>{
+    if(visible)return;
+    if(!host.current||!("IntersectionObserver" in window)){setVisible(true);return;}
+    const observer=new IntersectionObserver(([entry])=>{if(entry.isIntersecting){setVisible(true);observer.disconnect()}},{rootMargin:"180px"});
+    observer.observe(host.current);
+    return()=>observer.disconnect();
+  },[visible]);
+  const props=artImage(src,"",news?"(max-width:680px) 84vw, (max-width:940px) 46vw, 30vw":coverSizes,news?640:400,news?360:600);
+  return <span ref={host} className="moe-cover-loader">
+    {visible&&<img {...props} alt="" loading="eager" fetchPriority={priority?"auto":"low"} decoding="async"/>}
+    <noscript><img {...props} loading="lazy" alt=""/></noscript>
+  </span>;
+}
+function ReviewsWhenVisible({book,user}:{book:string;user?:State["user"]}){
+  const [ready,setReady]=useState(false);
+  const host=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(ready)return;
+    if(!host.current||!("IntersectionObserver" in window)){setReady(true);return;}
+    const observer=new IntersectionObserver(([entry])=>{if(entry.isIntersecting){setReady(true);observer.disconnect()}},{rootMargin:"250px"});
+    observer.observe(host.current);
+    return()=>observer.disconnect();
+  },[ready]);
+  return <div ref={host} style={{minHeight:1}}>{ready?<MangaReviews book={book} user={user}/>:null}</div>;
+}
+
 export default function Site({ initial, page, id, admin, children }: Props) {
   const [s, set] = useState(initial),
     [overlay, open] = useState(""),
@@ -85,28 +134,27 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   const router = useRouter(),
     cfg = s.settings,
     me = s.user;
-  const books = s.items.filter((x) => x.kind === "manga"),
-    news = s.items
-      .filter((x) => x.kind === "haber")
-      .sort(
-        (a, b) => Number(b.data.pin === "Evet") - Number(a.data.pin === "Evet"),
-      );
-  const item = (page === "haberler" ? news : books).find((x) => x.id === id),
-    chapters = s.chapters.filter((c) => c.book === id);
-  const genres = [
-    ...new Set([
-      ...split(cfg.genres),
-      ...books.flatMap((i) => split(i.data.genres)),
-    ]),
-  ];
-  const history = Array.from(new Set(s.progress.map((p) => p.id))).flatMap(
-    (i) => books.filter((b) => b.id === i),
-  );
-  const progress = (x: Item) =>
-    s.progress.find(
-      (p) => p.id === x.id && s.chapters.some((c) => c.id === p.chapter),
-    );
-  const part = (x: Item) => s.chapters.filter((c) => c.book === x.id);
+  const books = useMemo(()=>s.items.filter(x=>x.kind==="manga"),[s.items]);
+  const news = useMemo(()=>s.items.filter(x=>x.kind==="haber")
+    .sort((a,b)=>Number(b.data.pin==="Evet")-Number(a.data.pin==="Evet")),[s.items]);
+  const bookMap = useMemo(()=>new Map(books.map(b=>[b.id,b])),[books]);
+  const chapterMap = useMemo(()=>{
+    const map=new Map<string,State["chapters"]>();
+    for(const c of s.chapters){const list=map.get(c.book);if(list)list.push(c);else map.set(c.book,[c]);}
+    return map;
+  },[s.chapters]);
+  const validChapters = useMemo(()=>new Set(s.chapters.map(c=>c.id)),[s.chapters]);
+  const progressMap = useMemo(()=>{
+    const map=new Map<string,State["progress"][number]>();
+    for(const p of s.progress)if(validChapters.has(p.chapter)&&!map.has(p.id))map.set(p.id,p);
+    return map;
+  },[s.progress,validChapters]);
+  const item = page==="haberler" ? news.find(x=>x.id===id) : bookMap.get(id);
+  const chapters = chapterMap.get(id) || [];
+  const genres = useMemo(()=>[...new Set([...split(cfg.genres),...books.flatMap(i=>split(i.data.genres))])],[cfg.genres,books]);
+  const history = useMemo(()=>[...new Set(s.progress.map(p=>p.id))].flatMap(i=>{const book=bookMap.get(i);return book?[book]:[]}),[s.progress,bookMap]);
+  const progress = (x:Item)=>progressMap.get(x.id);
+  const part = (x:Item)=>chapterMap.get(x.id)||[];
   const start = (x: Item) => {
     const c = progress(x)?.chapter || part(x)[0]?.id;
     return c ? read(x.id, c) : link(x);
@@ -137,42 +185,44 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     </button>
   );
   useEffect(() => {
-    set({
-      ...initial,
-      ...(!initial.user
-        ? { shelf: local("shelf", {}), progress: local("progress", []) }
-        : {}),
-    });
+    if (initial.user) set(initial);
+    else set({ ...initial, shelf: local("shelf", {}), progress: local("progress", []) });
+  }, [initial]);
+  useEffect(() => {
     if ("serviceWorker" in navigator)
       navigator.serviceWorker.register("/sw.js").catch(() => {});
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") open("");
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") open(""); };
+    const resetAccount = () => {
+      // A genuine cross-tab account boundary: discard all private RSC/browser state.
+      window.location.reload();
     };
     window.addEventListener("keydown", esc);
+    window.addEventListener("moe:account-changed", resetAccount);
+    return () => {
+      window.removeEventListener("keydown", esc);
+      window.removeEventListener("moe:account-changed", resetAccount);
+    };
+  }, []);
+  useEffect(() => {
     if (id && initial.online && ["manga", "haberler"].includes(page))
       send("view", { id }).catch(() => {});
-    if (initial.user && initial.config) {
-      const db = browser(initial.config),
-        sub = db
-          .channel("inbox")
-          .on(
-            "postgres_changes",
-            {
-              event: "INSERT",
-              schema: "public",
-              table: "alerts",
-              filter: "member=eq." + initial.user.id,
-            },
-            () => router.refresh(),
-          )
-          .subscribe();
-      return () => {
-        db.removeChannel(sub);
-        window.removeEventListener("keydown", esc);
-      };
-    }
-    return () => window.removeEventListener("keydown", esc);
-  }, [initial, id, page, router]);
+  }, [id, initial.online, page]);
+  const member = initial.user?.id, authUrl = initial.config?.url, authKey = initial.config?.key;
+  useEffect(() => {
+    if (!member || !authUrl || !authKey) return;
+    let live = true;
+    let unsubscribe: (()=>void)|undefined;
+    import("@/lib/realtime-alerts").then(({subscribeAlerts})=>{
+      if(!live)return;
+      unsubscribe=subscribeAlerts({url:authUrl,key:authKey},member,alert=>{
+        set(old=>{
+          if(old.user?.id!==member || old.alerts.some(x=>x.id===alert.id))return old;
+          return {...old,alerts:[alert,...old.alerts].slice(0,100)};
+        });
+      });
+    }).catch(()=>{});
+    return()=>{live=false;unsubscribe?.()};
+  },[member,authUrl,authKey]);
   useEffect(() => {
     if (message) {
       const t = setTimeout(() => msg(""), 3200);
@@ -232,14 +282,9 @@ export default function Site({ initial, page, id, admin, children }: Props) {
             p = progress(x);
           return (
             <div className="card" key={x.id + i}>
-              <Link href={mode === "resume" ? start(x) : mode === "latest" && c ? read(x.id,c.id) : link(x)}>
+              <CatalogLink intent={mode !== "resume" && mode !== "latest"} href={mode === "resume" ? start(x) : mode === "latest" && c ? read(x.id,c.id) : link(x)}>
                 <div className="cover">
-                  <img
-                    src={art(x.data.cover)}
-                    alt=""
-                    loading={i < 6 && page ? "eager" : "lazy"}
-                    decoding="async"
-                  />
+                  <DeferredCover src={art(x.data.cover)} priority={!!page && i<2} news={mode==="news"}/>
                   {mode === "latest" && c && <b>Bölüm {c.num}</b>}
                   {!page && mode !== "latest" && mode !== "news" && c && (
                     <b>Bölüm {c.num}</b>
@@ -260,7 +305,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                       ? [x.data.format, x.data.status].filter(Boolean).join(" · ") || split(x.data.genres).slice(0,2).join(" · ")
                       : x.data.category || split(x.data.genres).slice(0, 2).join(" · ")}
                 </span>
-              </Link>
+              </CatalogLink>
               {x.kind === "manga" && (
                 <button
                   className={"quick " + (s.shelf[x.id] ? "saved" : "")}
@@ -281,7 +326,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   function row(title: string, x: Item[], to = "mangalar", mode = "") {
     if (!x.length) return null;
     return (
-      <MangaRail key={title} title={title} to={to}>
+      <MangaRail key={title} title={title} to={to} count={x.length}>
         {cards(x, mode, x.length)}
       </MangaRail>
     );
@@ -307,21 +352,18 @@ export default function Site({ initial, page, id, admin, children }: Props) {
           if (slide.book && !item) return [];
           return [{ slide, item }];
         });
-  const similar = (items: Item[]) =>
-    books.filter(
-      (x) =>
-        !items.includes(x) &&
-        items.some((a) =>
-          split(a.data.genres).some((g) => split(x.data.genres).includes(g)),
-        ),
-    );
+  const similar = (items: Item[]) => {
+    const chosen=new Set(items.map(x=>x.id));
+    const tags=new Set(items.flatMap(x=>split(x.data.genres)));
+    return books.filter(x=>!chosen.has(x.id)&&split(x.data.genres).some(g=>tags.has(g)));
+  };
   const latest = Array.from(
     new Set(
       [...s.chapters]
         .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))
         .map((c) => c.book),
     ),
-  ).flatMap((i) => books.filter((b) => b.id === i));
+  ).flatMap((i) => {const book=bookMap.get(i);return book?[book]:[]});
   const all = [
     [],
     history,
@@ -504,7 +546,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                       onClick={() => open("")}
                       href={link(x)}
                     >
-                      <img src={art(x.data.cover)} alt="" />
+                      <img {...artImage(art(x.data.cover),"","80px",80,120)} alt="" loading="lazy" decoding="async"/>
                       {x.data.title}
                     </Link>
                   ))}
@@ -637,8 +679,8 @@ export default function Site({ initial, page, id, admin, children }: Props) {
         {page === "manga" && item && (
           <div className={detailStyles.page}>
             <div className={"detail " + detailStyles.hero}>
-              <div className={detailStyles.backdrop} aria-hidden="true"><img alt="" src={art(item.data.banner || item.data.cover)} /></div>
-              <img className={"poster " + detailStyles.poster} alt={item.data.title + " kapağı"} src={art(item.data.cover)} />
+              <div className={detailStyles.backdrop} aria-hidden="true"><img {...artImage(art(item.data.banner || item.data.cover),"","100vw",1280,720)} alt="" decoding="async"/></div>
+              <img {...artImage(art(item.data.cover),item.data.title+" kapağı","(max-width:680px) 42vw, 260px",400,600)} alt={item.data.title+" kapağı"} className={"poster " + detailStyles.poster} fetchPriority="high" decoding="async"/>
               <div className={detailStyles.info}>
                 <div className={detailStyles.status}><span>{item.data.format || "Seri"}</span>{item.data.status && <span>{item.data.status}</span>}{item.data.demographic && <span>{item.data.demographic}</span>}</div>
                 <h1>{item.data.title}</h1>
@@ -672,7 +714,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
               {chapters.filter(c=>(!volume || c.volume === volume) && fold(c.num+" "+c.title).includes(fold(term))).sort((a,b)=>newest?b.num-a.num:a.num-b.num).map(c=><Link className={"entry "+detailStyles.chapter} key={c.id} href={read(id,c.id)}><BookOpen size={19}/><span><strong>Bölüm {c.num}</strong>{c.title && <small>{c.title}</small>}</span>{s.progress.some(p=>p.chapter===c.id) && <Check aria-label="Okuma kaydı"/>}<ChevronRight /></Link>)}
               {!chapters.filter(c=>(!volume || c.volume === volume) && fold(c.num+" "+c.title).includes(fold(term))).length && <p className="empty">{chapters.length ? "Aramana uygun bölüm bulunamadı." : "Henüz yayımlanmış bölüm yok."}</p>}
             </section>
-            <MangaReviews book={item.id} user={me}/>
+            <ReviewsWhenVisible book={item.id} user={me}/>
             {row("Benzer Mangalar",similar([item]))}
           </div>
         )}
@@ -818,10 +860,12 @@ function MangaRail({
   title,
   to,
   children,
+  count,
 }: {
   title: string;
   to: string;
   children: ReactNode;
+  count:number;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
@@ -842,7 +886,7 @@ function MangaRail({
       observer.disconnect();
       box.removeEventListener("scroll", measure);
     };
-  }, [children]);
+  }, [count]);
   function shift(direction: number) {
     const box = viewport.current;
     const card = box?.querySelector<HTMLElement>(".card");
@@ -956,8 +1000,8 @@ function Hero({
       }}
     >
       <picture className="moe-hero-picture" key={slide.id} style={imageStyle}>
-        <source media="(max-width: 680px)" srcSet={mobile} />
-        <img src={desktop} alt="" fetchPriority="high" decoding="async" />
+        <source media="(max-width: 680px)" srcSet={artImage(mobile,"","100vw",680,850).srcSet || mobile} sizes="100vw" />
+        <img {...artImage(desktop,"","100vw",1920,1080)} alt="" loading="eager" fetchPriority="high" decoding="async" />
       </picture>
       <div className="copy" key={"t" + slide.id}>
         <div className="eyebrow"><i /> ÖNE ÇIKANLAR</div>

@@ -1,5 +1,7 @@
 import { post, str } from "@/lib/http";
 import { active, gate, limit } from "@/lib/server";
+import { unstable_cache, revalidateTag } from "next/cache";
+import { catalogKey, MAL_TTL } from "@/lib/mal-cache-key";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
@@ -66,13 +68,7 @@ function map(m: Manga): Fields {
     reading: m.my_list_status?.status || "",
   };
 }
-export const POST = post(async (v) => {
-  await gate("manga");
-  const q = str.max(130).parse(v.q),
-    id = q.match(
-      /^(?:https:\/\/(?:www\.)?myanimelist\.net\/manga\/)?(\d+)(?:\/.*)?$/,
-    )?.[1];
-  await limit("catalog", 35);
+async function fetchCatalog(q: string, id?: string): Promise<Fields[]> {
   if (client) {
     const res = await fetch(
       api +
@@ -80,7 +76,11 @@ export const POST = post(async (v) => {
         (id ? "/" + id + "?" : "?q=" + encodeURIComponent(q) + "&limit=10&") +
         "fields=" +
         fields,
-      { headers: { "X-MAL-CLIENT-ID": client }, next: { revalidate: 86400 } },
+      {
+        headers: { "X-MAL-CLIENT-ID": client },
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000),
+      },
     );
     if (!res.ok) throw Error();
     const data = await res.json();
@@ -92,7 +92,7 @@ export const POST = post(async (v) => {
   const res = await fetch(
     "https://api.jikan.moe/v4/manga" +
       (id ? "/" + id : "?limit=10&sfw=true&q=" + encodeURIComponent(q)),
-    { next: { revalidate: 86400 } },
+    { cache: "no-store", signal: AbortSignal.timeout(12000) },
   );
   if (!res.ok) throw Error();
   const { data } = await res.json();
@@ -140,6 +140,42 @@ export const POST = post(async (v) => {
     mal_id: String(x.mal_id),
     mal_url: x.url,
   }));
+}
+export const POST = post(async (v) => {
+  const actor = await gate("manga");
+  const lookup = catalogKey(str.max(130).parse(v.q), client ? "mal" : "jikan");
+  await limit("catalog", 35);
+  if (v.refresh === true) {
+    if (!actor.owner) throw Error("forbidden");
+    revalidateTag(lookup.tag, { expire: 0 });
+  }
+  // Only provider's public catalogue data enters this shared Data Cache.
+  // The call includes no user, cookies, bearer token or personal list.
+  const get = unstable_cache(
+    () => fetchCatalog(lookup.q, lookup.id),
+    lookup.key,
+    { revalidate: MAL_TTL, tags: [lookup.tag] },
+  );
+  try {
+    return await get();
+  } catch (cause) {
+    // Provider failures never erase a published Manga Moe entry. Existing
+    // metadata is still editable in this authorized admin query.
+    let query = actor.d.from("items").select("data").eq("kind", "manga");
+    if (lookup.id) query = query.eq("data->>mal_id", lookup.id);
+    else
+      query = query.ilike(
+        "data->>title",
+        "%" + lookup.q.replace(/[\\%_]/g, "\\$&") + "%",
+      );
+    const old = await query.limit(10);
+    if (old.error || !old.data?.length) throw cause;
+    const entries = old.data
+      .map((row) => row.data as Fields)
+      .filter((x) => /^\d+$/.test(x.mal_id || ""));
+    if (!entries.length) throw cause;
+    return entries.map((x) => ({ ...x, cache_fallback: "Evet" }));
+  }
 });
 export async function GET(req: Request) {
   if (
@@ -150,6 +186,7 @@ export async function GET(req: Request) {
   )
     return new Response("MAL bağlantısı henüz yapılandırılmadı.", {
       status: 503,
+      headers: { "Cache-Control": "private, no-store" },
     });
   try {
     const { user, d } = await gate(),
@@ -175,6 +212,7 @@ export async function GET(req: Request) {
             redirect_uri: callback,
             state,
           }),
+        { headers: { "Cache-Control": "private, no-store" } },
       );
     }
     const [member, state, verifier] = (jar.get("moe-mal")?.value || "").split(
@@ -185,6 +223,8 @@ export async function GET(req: Request) {
       throw Error();
     const token = await fetch("https://myanimelist.net/v1/oauth2/token", {
       method: "POST",
+      cache: "no-store",
+      signal: AbortSignal.timeout(12000),
       body: new URLSearchParams({
         client_id: client,
         client_secret: process.env.MAL_CLIENT_SECRET || "",
@@ -201,6 +241,7 @@ export async function GET(req: Request) {
     const profile = await fetch(api + "users/@me", {
       headers,
       cache: "no-store",
+      signal: AbortSignal.timeout(12000),
     });
     if (!profile.ok) throw Error();
     const { name } = await profile.json(),
@@ -211,7 +252,7 @@ export async function GET(req: Request) {
           "users/@me/mangalist?limit=1000&offset=" +
           offset +
           "&fields=main_picture,list_status",
-        { headers, cache: "no-store" },
+        { headers, cache: "no-store", signal: AbortSignal.timeout(12000) },
       );
       if (!res.ok) throw Error();
       const result = await res.json();
@@ -224,7 +265,7 @@ export async function GET(req: Request) {
       "https://api.jikan.moe/v4/users/" +
         encodeURIComponent(name) +
         "/favorites",
-      { next: { revalidate: 3600 } },
+      { cache: "no-store", signal: AbortSignal.timeout(12000) },
     );
     if (fav.ok)
       for (const f of (await fav.json()).data.manga) {
@@ -247,10 +288,13 @@ export async function GET(req: Request) {
         updated_at: new Date().toISOString(),
       })
       .throwOnError();
-    return NextResponse.redirect(new URL("/profil", req.url));
+    return NextResponse.redirect(new URL("/profil", req.url), {
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch {
     return new Response("MAL profili bağlanamadı. Profilinden tekrar dene.", {
       status: 400,
+      headers: { "Cache-Control": "private, no-store" },
     });
   }
 }

@@ -592,7 +592,13 @@ export default function Admin({
                   results(
                     await send(
                       "search",
-                      { q: new FormData(e.currentTarget).get("q") },
+                      {
+                        q: new FormData(e.currentTarget).get("q"),
+                        refresh:
+                          (
+                            e.nativeEvent as SubmitEvent
+                          ).submitter?.getAttribute("data-refresh") === "true",
+                      },
                       "mal",
                     ),
                   );
@@ -603,14 +609,21 @@ export default function Admin({
             >
               <input name="q" placeholder="MAL adı, ID veya bağlantı" />
               <button className="chip">MyAnimeList’te ara</button>
+              {s.access.includes("owner") && (
+                <button className="chip" type="submit" data-refresh="true">
+                  MAL verisini yenile
+                </button>
+              )}
             </form>
             {mal.map((x) => (
               <button
                 className="entry"
                 key={x.mal_id}
                 onClick={() => {
+                  const data = { ...x };
+                  delete data.cache_fallback;
                   set({
-                    ...x,
+                    ...data,
                     state: "Taslak",
                     format: formatLabel(x.format),
                     status: statusLabel(x.status),
@@ -624,6 +637,9 @@ export default function Admin({
               >
                 <img src={art(x.cover)} alt="" />
                 {x.title}
+                {x.cache_fallback === "Evet" && (
+                  <small>MAL geçici olarak erişilemiyor · Kayıtlı bilgi</small>
+                )}
               </button>
             ))}
           </>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { invalidatePublic, publicTags } from "@/lib/public-cache";
 import { active, check, db, gate, identity, ip, limit } from "@/lib/server";
 import { post, slug } from "@/lib/http";
 
@@ -64,7 +65,8 @@ export const POST=post(async v=>{
  if(action==="save"&&k==="review"){
   const prior=await d.from(table).select("hidden").eq("member",member).eq(key,target).maybeSingle();
   if(prior.error||prior.data?.hidden)throw Error("forbidden");
-  await d.from(table).upsert({member,book:target,stars:z.number().int().min(1).max(5).parse(v.stars),body:text.parse(v.body),updated_at:now},{onConflict:"member,book"}).throwOnError();return;
+  await d.from(table).upsert({member,book:target,stars:z.number().int().min(1).max(5).parse(v.stars),body:text.parse(v.body),updated_at:now},{onConflict:"member,book"}).throwOnError();
+  invalidatePublic(publicTags.metrics);return;
  }
  if(action==="save"&&k==="comment"){
   let parent:null|string=null;
@@ -86,7 +88,9 @@ export const POST=post(async v=>{
   }else{
    if(row.hidden)throw Error("forbidden");
    await d.from(table).update({body:text.parse(v.body),updated_at:now,...(k==="review"?{stars:z.number().int().min(1).max(5).parse(v.stars)}:{spoiler:v.spoiler===true})}).eq("id",id).eq("member",member).throwOnError();
-  }return;
+  }
+  if(k==="review") invalidatePublic(publicTags.metrics);
+  return;
  }
  if(row.hidden||row.deleted||row.member===member)throw Error("forbidden");
  const visible=await d.from(k==="review"?"review_list":"comment_list").select("id").eq("id",id).maybeSingle();

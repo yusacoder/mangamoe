@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { invalidatePublic, publicTags } from "@/lib/public-cache";
 import {check,gate,limit} from "@/lib/server";
 import {post} from "@/lib/http";
 const headers={"Cache-Control":"private, no-store"};
@@ -23,6 +24,7 @@ export const POST=post(async v=>{
  }else{
   const k=z.enum(["review","comment"]).parse(v.kind);
   await d.from(k==="review"?"manga_reviews":"chapter_comments").update({hidden:action==="hide"}).eq("id",id).throwOnError();
+  if(k==="review") invalidatePublic(publicTags.metrics);
  }
  await d.from("audit").insert({actor:user.id,action:"community_"+action,resource:id}).throwOnError();
 });

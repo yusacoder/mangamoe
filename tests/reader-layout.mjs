@@ -16,12 +16,14 @@ try {
   await p.getByRole("combobox",{name:"İçerik formatı"}).selectOption("Webtoon");
   await p.getByText("Burada henüz bir içerik yok.").waitFor();
   await p.getByRole("button",{name:"Filtreleri temizle"}).click();
+  await p.locator(".card").first().waitFor();
   assert.ok(await p.locator(".card").count()>0);
   await p.goto(base+bookPath,{waitUntil:"domcontentloaded"});
   await p.getByRole("heading",{name:"Kızıl Yemin"}).waitFor();
   await p.getByLabel("Bölüm ara").fill("yok-test");
   await p.getByText("Aramana uygun bölüm bulunamadı.").waitFor();
   await p.getByLabel("Bölüm ara").fill("");
+  await p.locator(".entry").first().waitFor();
   assert.equal(await p.locator(".entry").count(),1);
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"detail overflow "+width);
   await p.getByRole("button",{name:"Favorilere ekle"}).click();
@@ -32,6 +34,7 @@ try {
   await p.locator(".options select").first().selectOption("1");
   await p.getByRole("button",{name:"Okuma ayarlarını kapat"}).click();
   await p.getByRole("button",{name:"Sonraki sayfa"}).click();
+  await p.waitForFunction(()=>document.querySelector(".readbottom b")?.textContent?.replace(/\s/g,"")==="2/4");
   assert.equal(await p.locator(".readbottom b").innerText(),"2 / 4");
   await p.getByRole("button",{name:"Yer imi"}).click();
   await p.reload({waitUntil:"domcontentloaded"});

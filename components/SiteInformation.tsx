@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Mail, BookOpen, ChevronRight } from "lucide-react";
 import type { Fields } from "@/lib/model";
 
-const email="destek@mangamoe.net";
+import {parseShellConfig} from "@/lib/shell";
+import {supportEnabled} from "@/lib/support-toggle";
 export const informationPages=["hakkimizda","iletisim","gizlilik","kvkk","kosullar","telif","yardim","sss","cerezler"];
 const faq=[
   ["Nasıl manga okuyabilirim?","Mangalar kataloğundan bir seri ve yayımlanmış bir bölüm seç. Okuyucudaki okuma yönü ve görüntüleme tercihlerini mevcut bölümün özelliklerine göre değiştirebilirsin."],
@@ -12,14 +13,15 @@ const faq=[
   ["Görseller yüklenmiyorsa ne yapmalıyım?","Bağlantını kontrol et, bölümü yeniden aç ve sorunun devam etmesi hâlinde bölüm adresini ve hata açıklamasını destek ekibine ilet."],
   ["Bir içerik veya yorum nasıl bildirilir?","İçerikteki bildirim seçeneği varsa kullan. Diğer durumlarda ihlal türünü ve ilgili sayfanın bağlantısını destek adresine gönder."]
 ] as const;
-const mail=(subject:string)=>"mailto:"+email+"?subject="+encodeURIComponent(subject);
 export default function SiteInformation({page,settings}:{page:string;settings:Fields}) {
+  const email=parseShellConfig(settings.shellConfig,settings).supportEmail;
+  const mail=(subject:string)=>"mailto:"+email+"?subject="+encodeURIComponent(subject);
   const saved=settings[page];
   const custom=page!=="iletisim"&&page!=="yardim"&&page!=="sss"&&page!=="cerezler"&&saved;
   return <article className="moe-information">
     {custom?<p>{saved}</p>:page==="hakkimizda"?<p>Manga Moe, manga, manhwa ve manhua serilerini keşfedebileceğin, okuma geçmişini ve favorilerini takip edebileceğin bir Türkçe okuma platformudur. İlk seçkideki kısa öyküler ve çizimler yapay zekâ desteğiyle hazırlandı.</p>:null}
     {page==="yardim"&&<>
-      <p>Okuma, hesap ve içeriklerle ilgili yardım seçeneklerini burada bulabilirsin.</p>
+      <p id="moe-destek">Okuma, hesap ve içeriklerle ilgili yardım seçeneklerini burada bulabilirsin. {supportEnabled(settings.supportConfig)?"MOE Destek düğmesinden kategorilere ayrılmış hazır cevaplara ulaşabilirsin.":""}</p>
       <div className="moe-help-links">
         {[["Mangaları keşfet","/mangalar"],["Sıkça Sorulan Sorular","/sss"],["Hesabım","/profil"],["Okuma geçmişim","/gecmis"],["İletişim ve bildirimler","/iletisim"]].map(([title,url])=><Link key={url} prefetch={false} href={url}><BookOpen size={18} aria-hidden="true"/><b>{title}</b><ChevronRight size={18} aria-hidden="true"/></Link>)}
       </div>
@@ -33,7 +35,7 @@ export default function SiteInformation({page,settings}:{page:string;settings:Fi
     {page==="gizlilik"&&<>
       {!custom&&<p>Hesap, profil, favoriler, okuma geçmişi ve yorum gibi özelliklerin çalışması için bu özelliklere sağladığın bilgiler işlenir. Misafir okuma konumu ve kitaplık tercihleri bu tarayıcıda saklanabilir. Sunucu tarafındaki hesap oturumu Supabase Auth üzerinden yönetilir.</p>}
       <p>İçerik sıralaması için bölüm açma, görülen sayfa sayısı, aktif okuma süresi, tamamlanma, ziyaretler, favoriler ve değerlendirmeler toplulaştırılır. Oturum açan okuyucuların hesap kimliğinden, misafirlerin ise IP adresinden günlük olarak türetilen anahtarlı özet kullanılır; bu sistem ayrıca ham IP adresi kaydetmez. Misafir sayıları kesin kişi sayısı değil, yaklaşık okuyucu-gün değerleridir. Ham etkileşim kayıtları 35 günlük dönemle sınırlandırılır ve yeni kabul edilen etkileşim olduğunda periyodik olarak temizlenir. Hesap geçmişi, favoriler ve değerlendirmeler kişisel önerilerde kullanılabilir. Bilgilerinle ilgili sorular ve talepler için destek adresine başvurabilirsin.</p>
-      <p>MOE Destek sohbetinin metni sunucuya gönderilmez. Çözülemeyen bir konuda geri bildirim vermeyi seçersen yalnızca seçtiğin genel soru kategorisine ait toplu sayaç artırılır; mesaj metni ve hesap kimliği kaydedilmez.</p>
+      <p>MOE Destek hazır soru-cevap merkezidir; mesaj yazma veya sohbet geçmişi oluşturma alanı yoktur. Yardım merkezi soru seçimlerini veya önceki sohbet verilerini kaydetmez.</p>
       <Link prefetch={false} href="/cerezler">Çerez ve tarayıcı verileri hakkında bilgi</Link>
     </>}
     {page==="kvkk"&&!custom&&<p>Veri sorumlusunun kimliği ve ayrıntılı aydınlatma bilgileri henüz bu sayfada yayımlanmış değildir. Gizlilik ve kişisel veri taleplerini destek adresine iletebilirsin.</p>}

@@ -626,3 +626,6 @@
   .profileActions { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .actionPrimary, .actionSecondary, .danger { min-width: 0; overflow-wrap: anywhere; }
 }
+.profileBanner {height:auto;aspect-ratio:2560/650}
+.profileBanner picture {display:block;width:100%;height:100%}
+@media(max-width:520px){.profileBanner{aspect-ratio:12/5}}

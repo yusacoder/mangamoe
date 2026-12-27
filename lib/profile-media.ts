@@ -1,20 +1,28 @@
-// Shared dimensions and safe crop geometry, with no network or user data.
+// Safe crop geometry shared by the browser and server.
 export const PROFILE_IMAGES = {
-  avatar: { bucket: "avatars", max: 5 * 1024 * 1024, width: 512, height: 512 },
+  avatar: {
+    bucket: "avatars",
+    max: 5 * 1024 * 1024,
+    width: 1024,
+    height: 1024,
+  },
   banner: {
     bucket: "profile-banners",
     max: 10 * 1024 * 1024,
-    width: 1600,
-    height: 600,
+    width: 2560,
+    height: 650,
   },
 } as const;
 export type ImageKind = keyof typeof PROFILE_IMAGES;
 export type ImageCrop = { zoom: number; x: number; y: number };
+export type CropSize = ImageKind | "mobile";
+export const MOBILE_BANNER = { width: 1200, height: 500 };
 export const imageTypes = ["image/jpeg", "image/png", "image/webp"];
 export const uuidPattern =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export const filePattern =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.webp$/;
+export const defaultCrop: ImageCrop = { zoom: 1, x: 50, y: 50 };
 export function validCrop(c: ImageCrop) {
   return (
     Number.isFinite(c.zoom) &&
@@ -28,10 +36,19 @@ export function validCrop(c: ImageCrop) {
     c.y <= 100
   );
 }
+export function boundCrop(c: ImageCrop): ImageCrop {
+  const clamp = (n: number, min: number, max: number, fallback: number) =>
+    Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+  return {
+    zoom: clamp(c.zoom, 1, 4, 1),
+    x: clamp(c.x, 0, 100, 50),
+    y: clamp(c.y, 0, 100, 50),
+  };
+}
 export function cropRect(
   width: number,
   height: number,
-  kind: ImageKind,
+  kind: CropSize,
   crop: ImageCrop,
 ) {
   if (
@@ -42,7 +59,7 @@ export function cropRect(
     height < 16
   )
     throw Error("image");
-  const target = PROFILE_IMAGES[kind],
+  const target = kind === "mobile" ? MOBILE_BANNER : PROFILE_IMAGES[kind],
     ratio = target.width / target.height;
   const w = Math.max(
     1,
@@ -56,6 +73,21 @@ export function cropRect(
     height: h,
   };
 }
+export function cropOutput(
+  rect: { width: number; height: number },
+  kind: CropSize,
+) {
+  const target = kind === "mobile" ? MOBILE_BANNER : PROFILE_IMAGES[kind];
+  const scale = Math.min(
+    1,
+    target.width / rect.width,
+    target.height / rect.height,
+  );
+  return {
+    width: Math.max(1, Math.floor(rect.width * scale)),
+    height: Math.max(1, Math.floor(rect.height * scale)),
+  };
+}
 export function profileUrl(uid: string, kind: ImageKind, file: string) {
   if (!uuidPattern.test(uid) || !filePattern.test(file)) throw Error("path");
   return "/api/profile-media/" + uid + "/" + kind + "/" + file;
@@ -67,4 +99,34 @@ export function ownImagePath(existing: string, uid: string, kind: ImageKind) {
   return uuidPattern.test(uid) && filePattern.test(file)
     ? uid + "/" + file
     : null;
+}
+export type ProfileVariant = "256" | "512" | "mobile" | "source";
+export function variantPath(path: string, variant: ProfileVariant) {
+  return path.replace(/\.webp$/, "." + variant + ".webp");
+}
+export function allImagePaths(path: string, kind: ImageKind) {
+  const variants: ProfileVariant[] =
+    kind === "avatar" ? ["256", "512", "source"] : ["mobile", "source"];
+  return [path, ...variants.map((v) => variantPath(path, v))];
+}
+export function profileImageVariant(
+  url: string | undefined,
+  variant: ProfileVariant | 256 | 512,
+) {
+  return url &&
+    /^\/api\/profile-media\/[a-f0-9-]{36}\/(avatar|banner)\/[a-f0-9-]{36}\.webp$/.test(
+      url,
+    )
+    ? url + "?size=" + variant
+    : url;
+}
+export function readCrops(value: string | undefined): {
+  desktop: ImageCrop;
+  mobile: ImageCrop;
+} {
+  try {
+    const parsed = JSON.parse(value || "");
+    if (validCrop(parsed.desktop) && validCrop(parsed.mobile)) return parsed;
+  } catch {}
+  return { desktop: defaultCrop, mobile: defaultCrop };
 }

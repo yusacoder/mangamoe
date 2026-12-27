@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { browser, send, clearPrivateClientState } from "@/lib/client";
 import { art, split, safeUrl, link, read, type State } from "@/lib/model";
 import {
@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import profileStyles from "./Profile.module.css";
 import ProfileImageEditor from "./ProfileImageEditor";
+import { profileImageVariant } from "@/lib/profile-media";
 import styles from "./Account.module.css";
 export default function Account({
   s,
@@ -38,7 +39,7 @@ export default function Account({
   notify: (m: string) => void;
 }) {
   const query = useSearchParams();
-  const requestedTab = query.get("sekme");
+  const requestedTab = query.get("sekme"), requestedSignup=query.get("kayit")==="1";
   const validTabs = [
     "overview",
     "favorites",
@@ -65,6 +66,12 @@ export default function Account({
     [qr, setQr] = useState(""),
     [factor, setFactor] = useState(""),
     router = useRouter();
+  useEffect(()=>{
+    setProfileTab(requestedTab && validTabs.includes(requestedTab as ProfileTab)?requestedTab as ProfileTab:"overview");
+  // Only URL changes should select a tab, not ordinary profile re-renders.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[requestedTab]);
+  useEffect(()=>toggle(requestedSignup),[requestedSignup]);
   const me = s.user,
     member =
       !id || me?.username === id ? me : s.people.find((x) => x.username === id);
@@ -417,7 +424,7 @@ export default function Account({
     <div className={profileStyles.profilePage}>
       <section className={profileStyles.profileHeader}>
         <div className={profileStyles.profileBanner} aria-hidden="true">
-          {banner && <img src={art(banner)} alt="" />}
+          {banner && <picture><source media="(max-width: 520px)" srcSet={art(profileImageVariant(banner,"mobile"))}/><img src={art(banner)} alt="" /></picture>}
         </div>
         <div className={profileStyles.profileMain}>
           <div className={profileStyles.profileAvatar}>
@@ -425,6 +432,8 @@ export default function Account({
               <img
                 className={profileStyles.avatarImage}
                 src={art(p.avatar)}
+                srcSet={profileImageVariant(p.avatar,256)!==p.avatar ? [256,512].map(n=>art(profileImageVariant(p.avatar,n as 256|512))+" "+n+"w").concat(art(p.avatar)+" 1024w").join(", "):undefined}
+                sizes="(max-width:520px) 88px, 126px"
                 alt={member.username + " profil fotoğrafı"}
               />
             ) : (
@@ -910,6 +919,7 @@ export default function Account({
                   <ProfileImageEditor
                     kind="avatar"
                     current={p.avatar}
+                    savedCrop={p.avatarCrop}
                     config={s.config}
                     onSaved={done}
                   />
@@ -929,6 +939,7 @@ export default function Account({
                   <ProfileImageEditor
                     kind="banner"
                     current={p.banner}
+                    savedCrop={p.bannerCrop}
                     config={s.config}
                     onSaved={done}
                   />

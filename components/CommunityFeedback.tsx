@@ -8,13 +8,13 @@ type Row={id:string;member:string;person?:Person;body:string|null;stars?:number;
 type Summary={stars:number;count:number;one:number;two:number;three:number;four:number;five:number};
 type Result={rows:Row[];more:boolean;mine?:Pick<Row,"id"|"stars"|"body"|"hidden">;summary?:Summary};
 type Kind="review"|"comment";
-async function request(url:string, body?:object){
- const r=await fetch(url,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{cache:"no-store"});
+async function request(url:string, body?:object, signal?:AbortSignal){
+ const r=await fetch(url,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{cache:"no-store",signal});
  if(!r.ok)throw Error(r.status===429?"Çok sık işlem yapıyorsun. Biraz bekle.":r.status===403?"Bu işlem için yetkin bulunmuyor.":"İşlem tamamlanamadı. Tekrar dene.");
  return r.json();
 }
 function Portrait({row}:{row:Row}){
- return <div className={styles.person}>{row.person?.profile.avatar?<img src={art(row.person.profile.avatar)} alt="" width={36} height={36}/>:<span className={styles.avatar}>{row.person?.username?.slice(0,1).toUpperCase()||"?"}</span>}<div>{row.person?<Link href={"/profil/"+encodeURIComponent(row.person.username)}> @{row.person.username}</Link>:"Üye"}{row.person?.role&&row.person.role!=="Üye"&&<small> · {row.person.role}</small>}{row.person?.profile.badge&&<small> · {row.person.profile.badge}</small>}<time dateTime={row.created_at}>{new Date(row.created_at).toLocaleDateString("tr-TR")}</time></div></div>;
+ return <div className={styles.person}>{row.person?.profile.avatar?<img src={art(row.person.profile.avatar)} alt="" width={36} height={36}/>:<span className={styles.avatar}>{row.person?.username?.slice(0,1).toUpperCase()||"?"}</span>}<div>{row.person?<Link prefetch={false} href={"/profil/"+encodeURIComponent(row.person.username)}> @{row.person.username}</Link>:"Üye"}{row.person?.role&&row.person.role!=="Üye"&&<small> · {row.person.role}</small>}{row.person?.profile.badge&&<small> · {row.person.profile.badge}</small>}<time dateTime={row.created_at}>{new Date(row.created_at).toLocaleDateString("tr-TR")}</time></div></div>;
 }
 function Stars({value,onChange}:{value:number;onChange?:(n:number)=>void}){
  return <span className={styles.stars}>{onChange?Array.from({length:5},(_,i)=><button key={i} type="button" aria-label={(i+1)+" yıldız"} aria-pressed={value===i+1} onClick={()=>onChange(i+1)}>{value>i?"★":"☆"}</button>):<span aria-label={value+" / 5 yıldız"}>{"★".repeat(value)+"☆".repeat(5-value)}</span>}</span>;
@@ -26,13 +26,13 @@ function Feedback({kind,target,user,parent}:{kind:Kind;target:string;user?:Perso
  const [data,setData]=useState<Result>({rows:[],more:false}),[loading,setLoading]=useState(true),[error,setError]=useState(""),[page,setPage]=useState(0),[sort,setSort]=useState("newest"),[reload,setReload]=useState(0),[body,setBody]=useState(""),[stars,setStars]=useState(5),[spoiler,setSpoiler]=useState(false),[edit,setEdit]=useState<string|null>(null),[busy,setBusy]=useState(false),[opened,setOpened]=useState<Set<string>>(new Set()),[report,setReport]=useState<string|null>(null),[reason,setReason]=useState("");
  const refresh=useCallback(()=>{setPage(0);setReload(n=>n+1)},[]);
  useEffect(()=>{
-  let live=true;setLoading(true);setError("");
+  let live=true;const controller=new AbortController();setLoading(true);setError("");
   const q=new URLSearchParams({kind,target,page:String(page),sort,...(parent?{parent}:{})});
-  request("/api/community?"+q).then((next:Result)=>{
+  request("/api/community?"+q,undefined,controller.signal).then((next:Result)=>{
    if(!live)return;setData(previous=>({...next,rows:page===0?next.rows:[...previous.rows,...next.rows]}));
    if(review&&page===0&&next.mine){setStars(next.mine.stars||5);setBody(next.mine.body||"");}
   }).catch(e=>{if(live)setError(e.message)}).finally(()=>{if(live)setLoading(false)});
-  return()=>{live=false};
+  return()=>{live=false;controller.abort()};
  },[kind,target,page,sort,parent,reload,review]);
  async function act(action:string,extra:object){
   setBusy(true);setError("");
@@ -40,14 +40,14 @@ function Feedback({kind,target,user,parent}:{kind:Kind;target:string;user?:Perso
  }
  return <section className={styles.section} aria-label={review?"Manga değerlendirmeleri":"Bölüm yorumları"}>
  {!parent&&<header className={styles.header}><div><h2>{review?"Manga değerlendirmeleri":"Bölüm yorumları"}</h2><p>{review?"Okurların seri hakkındaki değerlendirmeleri.":"Bu bölümü diğer okurlarla tartış."}</p></div>{review&&<label>Sırala <select value={sort} onChange={e=>{setSort(e.target.value);setPage(0)}}><option value="newest">En yeni</option><option value="oldest">En eski</option><option value="highest">En yüksek puan</option><option value="lowest">En düşük puan</option><option value="helpful">En faydalı</option></select></label>}</header>}
- {review&&data.summary&&<div className={styles.summary}><div><strong>{Number(data.summary.stars).toFixed(1)}<small>/5</small></strong><div>{data.summary.count} değerlendirme</div></div><div>{(["five","four","three","two","one"] as const).map((k,i)=><div className={styles.bar} key={k}><span>{5-i} ★</span><progress max={data.summary!.count} value={data.summary![k]}/><span>{data.summary![k]}</span></div>)}</div></div>}
+ {review&&data.summary&&<div className={styles.summary}><div><strong>{data.summary.count?Number(data.summary.stars).toFixed(1):"—"}<small>/5</small></strong><div>{data.summary.count} değerlendirme</div></div><div>{(["five","four","three","two","one"] as const).map((k,i)=><div className={styles.bar} key={k}><span>{5-i} ★</span><progress max={Math.max(1,data.summary!.count)} value={data.summary![k]}/><span>{data.summary![k]}</span></div>)}</div></div>}
  {user&&!data.mine?.hidden?<form className={styles.form} onSubmit={async e=>{e.preventDefault();if(await act(edit?"edit":"save",{id:edit||undefined,body,stars,spoiler,parent})){setEdit(null);if(!review)setBody("");setSpoiler(false)}}}>
  {review&&<Stars value={stars} onChange={setStars}/>}
  <label htmlFor={target+"-body-"+(parent||"root")}>{review?(data.mine?"Değerlendirmeni düzenle":"Deneyimini paylaş"):edit?"Yorumunu düzenle":parent?"Yanıtını yaz":"Yorumunu yaz"}</label>
  <textarea id={target+"-body-"+(parent||"root")} value={body} onChange={e=>setBody(e.target.value)} required maxLength={2500} rows={3}/>
  {!review&&<label><input type="checkbox" checked={spoiler} onChange={e=>setSpoiler(e.target.checked)}/> Spoiler içeriyor</label>}
  <div className={styles.controls}><button className="btn" disabled={busy||!body.trim()}>{edit||data.mine?"Güncelle":"Gönder"}</button>{edit&&<button type="button" onClick={()=>{setEdit(null);setBody("");setSpoiler(false)}}>Vazgeç</button>}
- {review&&data.mine&&<button type="button" disabled={busy} onClick={async()=>{if(confirm("Değerlendirmen silinsin mi?")&&await act("delete",{id:data.mine!.id})){setBody("");setStars(5)}}}>Sil</button>}</div></form>:user?<p className={styles.status}>Değerlendirmen moderasyon nedeniyle gizlendi.</p>:!parent&&<p><Link href="/profil">Katılmak için oturum aç.</Link></p>}
+ {review&&data.mine&&<button type="button" disabled={busy} onClick={async()=>{if(confirm("Değerlendirmen silinsin mi?")&&await act("delete",{id:data.mine!.id})){setBody("");setStars(5)}}}>Sil</button>}</div></form>:user?<p className={styles.status}>Değerlendirmen moderasyon nedeniyle gizlendi.</p>:!parent&&<p><Link prefetch={false} href="/profil">Katılmak için oturum aç.</Link></p>}
  {error&&<div role="alert" className={styles.status}>{error} <button onClick={refresh}>Tekrar dene</button></div>}
  {loading&&!data.rows.length?<p role="status">Yükleniyor…</p>:!error&&!data.rows.length&&<p>{review?"Henüz değerlendirme yapılmadı.":"Henüz yorum yok."}</p>}
  {data.rows.map(row=><article className={styles.card} key={row.id}>

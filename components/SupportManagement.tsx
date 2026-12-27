@@ -1,404 +1,61 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
-import { LifeBuoy, Plus, Trash2, ChevronDown, RefreshCw } from "lucide-react";
-type Question = {
-  question: string;
-  answer: string;
-  category: string;
-  link?: string;
-};
-type Config = {
-  enabled: boolean;
-  name: string;
-  intro: string;
-  questions: Question[];
-  links: { label: string; href: string }[];
-};
-type Unanswered = { category: string; count: number };
-export default function SupportManagement() {
-  const [config, setConfig] = useState<Config | null>(null),
-    [saved, setSaved] = useState<Config | null>(null),
-    [unanswered, setUnanswered] = useState<Unanswered[]>([]),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState(""),
-    [open, setOpen] = useState<number | null>(null);
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const r = await fetch("/api/support/settings", {
-        cache: "no-store",
-        signal,
-      });
-      if (!r.ok)
-        throw Error(
-          r.status === 403
-            ? "Bu işlem yalnızca doğrulanmış kurucuya açıktır."
-            : "Destek ayarları yüklenemedi.",
-        );
-      const d = (await r.json()) as {
-        config: Config;
-        unanswered: Unanswered[];
-      };
-      if (
-        !d.config ||
-        !Array.isArray(d.config.questions) ||
-        !Array.isArray(d.config.links) ||
-        !Array.isArray(d.unanswered)
-      )
-        throw Error("Destek hizmeti hazır değil.");
-      if (signal?.aborted) return false;
-      setConfig(d.config);
-      setSaved(d.config);
-      setUnanswered(d.unanswered);
-      setError("");
-      return true;
-    } catch (e) {
-      if (!signal?.aborted)
-        setError(
-          e instanceof Error ? e.message : "Destek ayarları yüklenemedi.",
-        );
-      return false;
-    }
-  }, []);
-  useEffect(() => {
-    const c = new AbortController();
-    void load(c.signal);
-    return () => c.abort();
-  }, [load]);
-  const patch = (v: Partial<Config>) =>
-    setConfig((old) => (old ? { ...old, ...v } : old));
-  const edit = (i: number, v: Partial<Question>) =>
-    setConfig((old) =>
-      old
-        ? {
-            ...old,
-            questions: old.questions.map((q, j) =>
-              j === i ? { ...q, ...v } : q,
-            ),
-          }
-        : old,
-    );
-  const categories = [
-    ...new Set(config?.questions.map((q) => q.category.trim()).filter(Boolean)),
-  ];
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    if (!config || busy) return;
-    const invalid = config.questions.findIndex(
-      (q) =>
-        q.question.trim().length < 3 ||
-        q.answer.trim().length < 3 ||
-        q.category.trim().length < 2,
-    );
-    if (invalid >= 0) {
-      setOpen(invalid);
-      setError(
-        "Soru " +
-          (invalid + 1) +
-          " için soru, cevap ve kategori alanlarını tamamla.",
-      );
-      return;
-    }
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const r = await fetch("/api/support/settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(config),
-        cache: "no-store",
-      });
-      if (!r.ok)
-        throw Error(
-          r.status === 403
-            ? "Bu işlem yalnızca doğrulanmış kurucuya açıktır."
-            : "Ayarlar kaydedilemedi. Soru, cevap, kategori ve bağlantıları kontrol et.",
-        );
-      const refreshed = await load();
-      setNotice(
-        refreshed
-          ? "Destek botu ayarları kaydedildi."
-          : "Ayarlar kaydedildi; güncel veriler yüklenemedi.",
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Ayarlar kaydedilemedi.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="moe-admin-feature">
-      <section className="moe-admin-panel">
-        <div className="moe-admin-panel-head">
-          <h3>
-            <LifeBuoy size={18} /> MOE Destek Yönetimi
-          </h3>
-          <button disabled={busy} type="button" onClick={() => void load()}>
-            <RefreshCw size={16} /> Yenile
-          </button>
-        </div>
-        <p>
-          Ücretli yapay zekâ API’si kullanılmaz. Yalnızca gerçekten mevcut site
-          işlevlerini tanımla ve güvenli destek bağlantılarını ekle.
-        </p>
-        {error && (
-          <p role="alert" className="moe-admin-notice">
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p role="status" className="moe-admin-notice">
-            {notice}
-          </p>
-        )}
-        {!config && !error && <p role="status">Destek ayarları yükleniyor…</p>}
-      </section>
-      {config && (
-        <form
-          className="moe-admin-panel moe-admin-settings-form"
-          onSubmit={save}
-        >
-          <h3>Bot kimliği</h3>
-          <div className="moe-admin-formgrid">
-            <label className="moe-admin-inline">
-              <input
-                type="checkbox"
-                checked={config.enabled}
-                onChange={(e) => patch({ enabled: e.target.checked })}
-              />{" "}
-              Destek botu aktif
-            </label>
-            <label>
-              Bot adı
-              <input
-                required
-                minLength={2}
-                maxLength={40}
-                value={config.name}
-                onChange={(e) => patch({ name: e.target.value })}
-              />
-            </label>
-            <label className="moe-admin-span">
-              Karşılama mesajı
-              <textarea
-                required
-                minLength={10}
-                maxLength={450}
-                value={config.intro}
-                onChange={(e) => patch({ intro: e.target.value })}
-              />
-            </label>
-          </div>
-          <div className="moe-admin-panel-head">
-            <div>
-              <h3>Hızlı sorular ve bilgi kategorileri</h3>
-              <p>
-                Yeni kategori adını doğrudan yazabilirsin.{" "}
-                {config.questions.length}/40 soru.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={config.questions.length >= 40}
-              onClick={() => {
-                setOpen(config.questions.length);
-                patch({
-                  questions: [
-                    ...config.questions,
-                    { question: "", answer: "", category: "Genel", link: "" },
-                  ],
-                });
-              }}
-            >
-              <Plus size={16} /> Soru ekle
-            </button>
-          </div>
-          <datalist id="moe-support-categories">
-            {categories.map((x) => (
-              <option key={x} value={x} />
-            ))}
-          </datalist>
-          {!config.questions.length && <p>Henüz hızlı soru eklenmemiş.</p>}
-          {config.questions.map((q, i) => (
-            <section className="moe-admin-support-question" key={i}>
-              <div className="moe-admin-support-row">
-                <button
-                  className="moe-admin-question-toggle"
-                  type="button"
-                  aria-expanded={open === i}
-                  onClick={() => setOpen(open === i ? null : i)}
-                >
-                  <span>
-                    <strong>{q.question || "Yeni soru"}</strong>
-                    <small>{q.category || "Kategori belirtilmedi"}</small>
-                  </span>
-                  <ChevronDown size={17} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={"Soruyu kaldır " + (i + 1)}
-                  onClick={() => {
-                    patch({
-                      questions: config.questions.filter((_, j) => i !== j),
-                    });
-                    setOpen(null);
-                  }}
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-              {open === i && (
-                <div className="moe-admin-formgrid">
-                  <label className="moe-admin-span">
-                    Soru
-                    <input
-                      required
-                      minLength={3}
-                      maxLength={180}
-                      value={q.question}
-                      onChange={(e) => edit(i, { question: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Kategori
-                    <input
-                      list="moe-support-categories"
-                      required
-                      minLength={2}
-                      maxLength={50}
-                      value={q.category}
-                      onChange={(e) => edit(i, { category: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    İlgili sayfa (isteğe bağlı)
-                    <input
-                      maxLength={200}
-                      value={q.link || ""}
-                      onChange={(e) => edit(i, { link: e.target.value })}
-                      placeholder="/profil"
-                    />
-                  </label>
-                  <label className="moe-admin-span">
-                    Yanıt
-                    <textarea
-                      required
-                      minLength={3}
-                      maxLength={1200}
-                      value={q.answer}
-                      onChange={(e) => edit(i, { answer: e.target.value })}
-                    />
-                  </label>
-                </div>
-              )}
-            </section>
-          ))}
-          <div className="moe-admin-panel-head">
-            <div>
-              <h3>Destek bağlantıları</h3>
-              <p>
-                Yalnızca Manga Moe sayfa yolları veya mailto:destek@mangamoe.net
-                kabul edilir.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={config.links.length >= 12}
-              onClick={() =>
-                patch({ links: [...config.links, { label: "", href: "" }] })
-              }
-            >
-              <Plus size={16} /> Bağlantı ekle
-            </button>
-          </div>
-          {config.links.map((x, i) => (
-            <div key={i} className="moe-admin-link-row">
-              <label>
-                Etiket
-                <input
-                  required
-                  minLength={2}
-                  maxLength={60}
-                  value={x.label}
-                  onChange={(e) =>
-                    patch({
-                      links: config.links.map((l, j) =>
-                        i === j ? { ...l, label: e.target.value } : l,
-                      ),
-                    })
-                  }
-                />
-              </label>
-              <label>
-                Adres
-                <input
-                  required
-                  maxLength={200}
-                  value={x.href}
-                  placeholder="/iletisim"
-                  onChange={(e) =>
-                    patch({
-                      links: config.links.map((l, j) =>
-                        i === j ? { ...l, href: e.target.value } : l,
-                      ),
-                    })
-                  }
-                />
-              </label>
-              <button
-                type="button"
-                aria-label={"Bağlantıyı kaldır " + (i + 1)}
-                onClick={() =>
-                  patch({ links: config.links.filter((_, j) => i !== j) })
-                }
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          ))}
-          <div className="moe-admin-toolbar">
-            <button type="submit" disabled={busy} className="btn">
-              {busy ? "Kaydediliyor…" : "Değişiklikleri kaydet"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                if (saved) setConfig(structuredClone(saved));
-                setOpen(null);
-              }}
-            >
-              Değişiklikleri geri al
-            </button>
-          </div>
-        </form>
-      )}
-      {config && (
-        <section className="moe-admin-panel">
-          <h3>Cevap bulunamayan sorular</h3>
-          <p>
-            Gizlilik için ham mesajlar, hesap bilgileri ve IP adresleri
-            kaydedilmez. Yalnızca toplu kategori sayıları görüntülenir.
-          </p>
-          {unanswered.length ? (
-            <dl className="moe-admin-unanswered">
-              {unanswered.map((x) => (
-                <div key={x.category}>
-                  <dt>{x.category}</dt>
-                  <dd>
-                    {typeof x.count === "number"
-                      ? x.count.toLocaleString("tr-TR")
-                      : "—"}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p>Henüz cevap bulunamayan soru kaydı yok.</p>
-          )}
-        </section>
-      )}
-    </div>
-  );
+import {useEffect,useState} from "react";
+import { ArrowDown,ArrowUp,GripVertical,Plus,Save,Trash2,Monitor,Smartphone } from "lucide-react";
+import { defaultSupport,iconNames,supportSchema,type SupportConfig,type SupportCategory,type SupportQuestion } from "@/lib/support";
+import { CategoryIcon,SupportCenterView,invalidateSupportClientCache } from "./SupportCenter";
+import styles from "./SupportManagement.module.css";
+type Drag={category:string;question?:string};
+const makeId=()=>crypto.randomUUID();
+const swap=<T,>(items:T[],from:number,to:number)=>{if(from<0||to<0||from>=items.length||to>=items.length||from===to)return items;const copy=[...items];const [one]=copy.splice(from,1);copy.splice(to,0,one);return copy;};
+export default function SupportManagement(){
+ const [config,setConfig]=useState<SupportConfig|null>(null),[saved,setSaved]=useState<SupportConfig|null>(null),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[active,setActive]=useState(""),[mode,setMode]=useState<"mobile"|"desktop">("desktop"),[drag,setDrag]=useState<Drag|null>(null),[retry,setRetry]=useState(0);
+ useEffect(()=>{const abort=new AbortController();setError("");fetch("/api/support/settings",{signal:abort.signal,cache:"no-store"}).then(async r=>{if(!r.ok)throw Error(r.status===403?"Bu işlem yalnızca doğrulanmış kurucuya açıktır.":"Destek merkezi ayarları yüklenemedi.");return r.json()}).then(d=>{if(!abort.signal.aborted){const result=supportSchema.parse(d.config);setSaved(result);setConfig(result);setActive(result.categories[0]?.id||"");}}).catch(e=>{if(!abort.signal.aborted)setError(e instanceof Error?e.message:"Ayarlar yüklenemedi.")});return()=>abort.abort();},[retry]);
+ const patch=(change:Partial<SupportConfig>)=>setConfig(old=>old?{...old,...change}:old);
+ function patchCategory(id:string,change:Partial<SupportCategory>){setConfig(old=>old?{...old,categories:old.categories.map(c=>c.id===id?{...c,...change}:c)}:old)}
+ function patchQuestion(cId:string,qId:string,change:Partial<SupportQuestion>){setConfig(old=>old?{...old,categories:old.categories.map(c=>c.id===cId?{...c,questions:c.questions.map(q=>q.id===qId?{...q,...change}:q)}:c)}:old)}
+ function moveCategory(from:string,to:string){setConfig(old=>old?{...old,categories:swap(old.categories,old.categories.findIndex(c=>c.id===from),old.categories.findIndex(c=>c.id===to))}:old)}
+ function moveQuestion(cId:string,from:string,to:string){setConfig(old=>old?{...old,categories:old.categories.map(c=>c.id===cId?{...c,questions:swap(c.questions,c.questions.findIndex(q=>q.id===from),c.questions.findIndex(q=>q.id===to))}:c)}:old)}
+ function addCategory(){const id=makeId();setConfig(old=>old?{...old,categories:[...old.categories,{id,name:"Yeni kategori",icon:"info",questions:[]}]}:old);setActive(id)}
+ async function save(){
+  if(!config||busy)return;
+  const parsed=supportSchema.safeParse(config);
+  if(!parsed.success){setError("Alanları kontrol et: "+(parsed.error.issues[0]?.message||"Geçersiz ayar"));return;}
+  setBusy(true);setError("");setNotice("");
+  try{
+   const r=await fetch("/api/support/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(parsed.data)});
+   if(!r.ok)throw Error("Ayarlar kaydedilemedi.");
+   setSaved(parsed.data);invalidateSupportClientCache();setNotice("Destek merkezi güncellendi.");
+  }catch(e){setError(e instanceof Error?e.message:"Kaydetme başarısız.")}finally{setBusy(false)}
+ }
+ if(!config)return <section className={styles.editor}><h2>Destek Merkezi Yönetimi</h2><p role={error?"alert":"status"}>{error||"Yükleniyor…"}</p>{error&&<button onClick={()=>setRetry(x=>x+1)}>Tekrar dene</button>}</section>;
+ const category=config.categories.find(c=>c.id===active);
+ const dirty=JSON.stringify(saved)!==JSON.stringify(config);
+ return <section className={styles.editor}>
+  <header><div><h2>Destek Merkezi Yönetimi</h2><p>Hazır soruları kategoriler halinde düzenle. Önizleme gerçek yardım merkeziyle aynıdır. Değişiklikler kaydettiğinde yayımlanır.</p></div><div className={styles.topActions}><button disabled={busy||!dirty} onClick={()=>{setConfig(saved);setNotice("");setError("")}}>Vazgeç</button><button className="btn" disabled={busy||!dirty} onClick={save}><Save size={16}/> {busy?"Kaydediliyor…":"Kaydet"}</button></div></header>
+  {error&&<p role="alert" className={styles.error}>{error}</p>}{notice&&<p role="status">{notice}</p>}
+  <div className={styles.settings}><label><input type="checkbox" checked={config.enabled} onChange={e=>patch({enabled:e.target.checked})}/> Destek merkezi aktif</label><label>Destek e-postası<input type="email" value={config.email} onChange={e=>patch({email:e.target.value})}/><small>Yalnızca doğrulanmış @mangamoe.net adresleri kullan. Bu adres navbar/footer ve destek merkeziyle ortak saklanır.</small></label></div>
+  <div className={styles.workspace}><div className={styles.formColumn}>
+   <div className={styles.row}><h3>Kategoriler</h3><button disabled={config.categories.length>=30} onClick={addCategory}><Plus size={16}/> Kategori ekle</button></div>
+   <div className={styles.categoryList}>{config.categories.map((c,i)=><div className={styles.categoryRow} key={c.id} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(drag&&!drag.question)moveCategory(drag.category,c.id);setDrag(null)}}>
+     <span draggable onDragStart={e=>{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",c.id);setDrag({category:c.id})}} onDragEnd={()=>setDrag(null)} className={styles.handle} title="Kategoriyi sürükle"><GripVertical size={16}/></span>
+     <button className={active===c.id?styles.selected:undefined} onClick={()=>setActive(c.id)}><CategoryIcon name={c.icon} size={17}/><span>{c.name}</span></button>
+     <button aria-label={c.name+" yukarı taşı"} disabled={i===0} onClick={()=>moveCategory(c.id,config.categories[i-1].id)}><ArrowUp size={15}/></button>
+     <button aria-label={c.name+" aşağı taşı"} disabled={i===config.categories.length-1} onClick={()=>moveCategory(c.id,config.categories[i+1].id)}><ArrowDown size={15}/></button>
+   </div>)}</div>
+   {category&&<div className={styles.categoryEdit}>
+    <label>Kategori adı<input value={category.name} maxLength={70} onChange={e=>patchCategory(category.id,{name:e.target.value})}/></label>
+    <label>Kategori ikonu<select value={category.icon} onChange={e=>patchCategory(category.id,{icon:e.target.value as SupportCategory["icon"]})}>{iconNames.map(name=><option key={name} value={name}>{({book:"Kitap",account:"Hesap",profile:"Profil",reading:"Okuma",mal:"Bağlantı",comment:"Yorum",tools:"Teknik",shield:"Güvenlik",info:"Bilgi",star:"Yıldız",heart:"Kalp",mail:"E-posta"})[name]}</option>)}</select></label>
+    <div className={styles.iconGrid}>{iconNames.map(name=><button key={name} aria-label={"İkon: "+name} aria-pressed={category.icon===name} onClick={()=>patchCategory(category.id,{icon:name})}><CategoryIcon name={name}/></button>)}</div>
+    <div className={styles.row}><h3>Hazır sorular ({category.questions.length})</h3><button disabled={category.questions.length>=60} onClick={()=>patchCategory(category.id,{questions:[...category.questions,{id:makeId(),question:"Yeni soru",answer:"Yanıtı buraya yaz."}]})}><Plus size={16}/> Soru ekle</button></div>
+    {category.questions.map((q,i)=><details key={q.id} className={styles.question} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(drag?.category===category.id&&drag.question)moveQuestion(category.id,drag.question,q.id);setDrag(null)}}>
+     <summary><span draggable title="Soruyu sürükle" onDragStart={e=>{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",q.id);setDrag({category:category.id,question:q.id})}} onDragEnd={()=>setDrag(null)} className={styles.handle}><GripVertical size={16}/></span><span>{q.question}</span></summary>
+     <div className={styles.questionBody}><label>Soru<input value={q.question} maxLength={180} onChange={e=>patchQuestion(category.id,q.id,{question:e.target.value})}/></label><label>Cevap<textarea aria-label="Cevap" value={q.answer} rows={5} maxLength={1500} onChange={e=>patchQuestion(category.id,q.id,{answer:e.target.value})}/></label><label>İlgili sayfa bağlantısı (isteğe bağlı)<input value={q.link||""} placeholder="/profil" onChange={e=>patchQuestion(category.id,q.id,{link:e.target.value||undefined})}/></label><div className={styles.row}><button disabled={!i} onClick={()=>moveQuestion(category.id,q.id,category.questions[i-1].id)}><ArrowUp size={16}/> Yukarı</button><button disabled={i===category.questions.length-1} onClick={()=>moveQuestion(category.id,q.id,category.questions[i+1].id)}><ArrowDown size={16}/> Aşağı</button><button onClick={()=>{if(confirm("Bu soru silinsin mi?"))patchCategory(category.id,{questions:category.questions.filter(x=>x.id!==q.id)})}}><Trash2 size={16}/> Sil</button></div></div>
+    </details>)}
+    <button className={styles.delete} onClick={()=>{if(confirm("Kategori ve içindeki bütün sorular silinsin mi?")){patch({categories:config.categories.filter(c=>c.id!==category.id)});setActive(config.categories.find(c=>c.id!==category.id)?.id||"")}}}><Trash2 size={16}/> Kategoriyi sil</button>
+   </div>}
+   <button onClick={()=>{if(confirm("Hazır soruları varsayılan 8 kategoriye döndürmek ister misin? Var olan taslak düzenlemeler değiştirilecek.")){patch({categories:defaultSupport.categories});setActive(defaultSupport.categories[0].id);}}}>Varsayılan soruları yükle</button>
+  </div>
+  <div className={styles.previewColumn}><div className={styles.row}><h3>Canlı önizleme</h3><div className={styles.previewSwitch}><button aria-pressed={mode==="desktop"} onClick={()=>setMode("desktop")} aria-label="Masaüstü önizleme"><Monitor size={17}/></button><button aria-pressed={mode==="mobile"} onClick={()=>setMode("mobile")} aria-label="Mobil önizleme"><Smartphone size={17}/></button></div></div><div className={mode==="mobile"?styles.previewMobile:styles.previewDesktop}><SupportCenterView config={config} availability={{online:true,google:false,mal:false}} preview onClose={()=>{}}/></div><small>Önizleme hesap bağlantılarının kapalı olabileceği güvenli durumdaki cevabı gösterir.</small></div>
+  </div>
+ </section>
 }

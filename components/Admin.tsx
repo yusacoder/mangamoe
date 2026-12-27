@@ -25,6 +25,7 @@ import {
   Grid3X3,
   ChartNoAxesCombined,
   LifeBuoy,
+  PanelTop,
 } from "lucide-react";
 import {
   FORMATS,
@@ -58,6 +59,7 @@ import { send } from "@/lib/client";
 const Uploader = dynamic(() => import("./Uploader"));
 const AlgorithmManagement = dynamic(() => import("./AlgorithmManagement"));
 const SupportManagement = dynamic(() => import("./SupportManagement"));
+const ShellManagement = dynamic(() => import("./ShellManagement"));
 const groups: Fields = {
   overview: "Genel bakış",
   manga: "Manga yönetimi",
@@ -72,7 +74,8 @@ const groups: Fields = {
   owner: "Kullanıcılar ve roller",
   settings: "Site ayarları",
   algorithm: "İçerik Algoritması ve İstatistikler",
-  support: "Destek Botu Yönetimi",
+  shell: "Navbar ve Footer Yönetimi",
+  support: "Destek Merkezi Yönetimi",
 };
 const fields: Record<string, Fields> = {
   manga: {
@@ -113,14 +116,10 @@ const fields: Record<string, Fields> = {
   },
   magaza: { type: "Ürün türü", daily: "Günlük hediyeye dahil" },
   gorunum: {
-    nav: "Menü sırası (mangalar,turler,populer,haberler)",
-    footer: "Alt metin",
-    social: "Sosyal URL listesi",
     genres: "Türler",
     categories: "Haber kategorileri",
   },
   settings: {
-    logo: "MOE logo URL",
     title: "SEO başlık",
     description: "SEO açıklama",
     members: "Okuma yalnızca üyelere açık",
@@ -427,7 +426,10 @@ export default function Admin({
               ["overview", "manga", "bolum", "haber", "gorunum", "slider"],
             ],
             ["TOPLULUK", ["moderasyon", "basvuru", "magaza", "bildirim"]],
-            ["SİSTEM", ["owner", "kayit", "settings", "algorithm", "support"]],
+            [
+              "SİSTEM",
+              ["owner", "kayit", "settings", "shell", "algorithm", "support"],
+            ],
           ].map(([category, keys]) => (
             <div className="moe-admin-navgroup" key={category as string}>
               <span>{category as string}</span>
@@ -436,7 +438,9 @@ export default function Admin({
                   (k) =>
                     (k === "overview" ||
                       s.access.includes(
-                        ["settings", "algorithm", "support"].includes(k)
+                        ["settings", "algorithm", "support", "shell"].includes(
+                          k,
+                        )
                           ? "owner"
                           : k === "slider"
                             ? "gorunum"
@@ -463,6 +467,7 @@ export default function Admin({
                       kayit: Shield,
                       settings: Settings,
                       algorithm: ChartNoAxesCombined,
+                      shell: PanelTop,
                       support: LifeBuoy,
                     }[k] || Settings;
                   return (
@@ -563,6 +568,7 @@ export default function Admin({
             </div>
           </>
         )}
+        {tab === "shell" && s.access.includes("owner") && <ShellManagement />}
         {tab === "algorithm" && s.access.includes("owner") && (
           <AlgorithmManagement items={all} />
         )}

@@ -30,7 +30,7 @@ try{
       }
       const footer=p.locator(".moe-footer");
       assert.equal(await footer.count(),1);
-      assert.equal(await footer.locator('a[href="mailto:destek@mangamoe.net"]').count(),1);
+      assert.equal(await footer.locator('a[href="mailto:destek@mangamoe.net"]:visible').count(),1);
       assert.equal(await footer.locator(".moe-footer-column").count(),4);
       assert.equal(await footer.getByText(/Eternal/).count(),0);
       if(shots && [320,390,768,1024,1440,2560].includes(width)){

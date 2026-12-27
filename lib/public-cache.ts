@@ -9,6 +9,7 @@ export const publicTags = {
   chapters: "moe:chapter-list",
   metrics: "moe:public-metrics",
   algorithm: "moe:algorithm",
+  support: "moe:support",
   chapterBook: (book: string) => "moe:chapters:" + book,
 } as const;
 

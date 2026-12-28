@@ -5,10 +5,12 @@ import {
   uuidPattern,
   filePattern,
   type ImageKind,
+  variantPath,
+  type ProfileVariant,
 } from "@/lib/profile-media";
 export const dynamic = "force-dynamic";
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ uid: string; kind: string; file: string }> },
 ) {
   const missing = () =>
@@ -41,19 +43,48 @@ export async function GET(
     owner.profile[k] !== profileUrl(uid, k, file)
   )
     return missing();
-  if (owner.profile.private === "Evet" && (await identity()).user?.id !== uid)
+  const variant = new URL(req.url).searchParams.get("size");
+  if (
+    variant &&
+    !(
+      variant === "source" ||
+      (k === "avatar" && ["256", "512"].includes(variant)) ||
+      (k === "banner" && variant === "mobile")
+    )
+  )
     return missing();
-  const { data, error: downloadError } = await d.storage
-    .from(PROFILE_IMAGES[k].bucket)
-    .download(uid + "/" + file);
-  if (downloadError || !data) return missing();
-  return new Response(data, {
+  const isPrivate = owner.profile.private === "Evet" || variant === "source";
+  if (isPrivate && (await identity()).user?.id !== uid) return missing();
+  const tag = '"' + file + "-" + (variant || "main") + '"';
+  // Revalidate access on every request: a profile can become private or
+  // replace its picture. Conditional hits avoid any Storage read.
+  const caching = isPrivate
+    ? "private, no-store"
+    : "private, max-age=0, must-revalidate";
+  const common = {
+    "Cache-Control": caching,
+    ETag: tag,
+    Vary: "Cookie",
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "same-origin",
+  };
+  if (!isPrivate && req.headers.get("if-none-match") === tag)
+    return new Response(null, { status: 304, headers: common });
+  const bucket = d.storage.from(PROFILE_IMAGES[k].bucket),
+    master = uid + "/" + file;
+  let result = await bucket.download(
+    variant ? variantPath(master, variant as ProfileVariant) : master,
+  );
+  // Existing files were saved before variants were introduced. They remain
+  // usable as the original master; never expose a private source to others.
+  if ((result.error || !result.data) && variant)
+    result = await bucket.download(master);
+  if (result.error || !result.data) return missing();
+  return new Response(result.data, {
     headers: {
+      ...common,
       "Content-Type": "image/webp",
-      "Content-Length": String(data.size),
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-      "Cross-Origin-Resource-Policy": "same-origin",
+      "Content-Length": String(result.data.size),
     },
   });
 }

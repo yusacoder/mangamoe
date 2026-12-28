@@ -1616,3 +1616,91 @@ main.home > .hero {
 .moe-chapter-link { align-items:center; gap:12px; padding:16px; border-bottom:1px solid var(--line); }
 .moe-chapter-link > span { display:grid; gap:4px; flex:1; min-width:0; overflow-wrap:anywhere; }
 .moe-latest-chapters > .btn { margin-top:18px; }
+
+/* Single persistent public shell. Reader has its own route and no global UI. */
+:root { --bar:68px; --navbar-blur:32px; --z-navbar:20; }
+.moe-public-layout {
+  min-height:100vh;
+  min-height:100svh;
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+}
+.moe-public-content { flex:1 0 auto; display:flex; flex-direction:column; min-width:0; }
+.moe-public-content > main.wrap { flex:1; min-height:0; }
+.moe-public-content > main.home { width:100%; min-width:0; }
+.global-navbar {
+  height:calc(var(--bar) + env(safe-area-inset-top,0px));
+  padding-top:env(safe-area-inset-top,0px);
+  position:sticky; top:0;
+  flex:0 0 auto;
+  z-index:var(--z-navbar);
+  background:transparent;
+  -webkit-backdrop-filter:blur(var(--navbar-blur));
+  backdrop-filter:blur(var(--navbar-blur));
+  border-bottom:1px solid #ffffff12;
+  color:#fff;
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  /* A readability fallback only for engines that cannot perform backdrop blur. */
+  .global-navbar {background-color:rgb(8 9 12 / .82);}
+}
+.global-navbar .bar { margin-inline:max(var(--pad),env(safe-area-inset-left,0px)) max(var(--pad),env(safe-area-inset-right,0px)); gap:clamp(18px,2.7vw,48px); }
+.global-navbar .bar > .logo { display:flex; align-items:center; width:94px; height:48px; }
+.global-navbar .logo img { width:100%; height:42px; object-fit:contain; object-position:left center; max-width:none; }
+.global-navbar .bar nav { display:flex; flex:1; align-items:center; height:100%; min-width:0; gap:clamp(14px,1.8vw,30px); color:#f1f1f5; text-shadow:0 1px 4px #000c; scrollbar-width:thin; scrollbar-color:#ffffff40 transparent; }
+.global-navbar .bar nav > a,.global-navbar .bar nav > button { max-width:180px; overflow:hidden; text-overflow:ellipsis; flex-shrink:0; white-space:nowrap; }
+.global-navbar .bar nav > a.active { color:#fff; }
+.global-navbar .tools { flex:none; gap:15px; margin-left:auto; }
+.global-navbar .tools > :is(a,button) { flex:none; width:36px; height:36px; min-width:36px; min-height:36px; filter:drop-shadow(0 1px 2px #000a); color:#fff; }
+.global-navbar .tools > .avatar { width:36px; height:36px; border:1px solid #ffffff32; display:grid; overflow:hidden; }
+.global-navbar .avatar img { width:100%; height:100%; object-fit:cover; border-radius:50%; }
+.global-navbar .tools .hamb {display:none;}
+.global-navbar .tools > :is(a,button):hover {color:var(--red);}
+.global-navbar :is(a,button):focus-visible { outline:2px solid var(--red); outline-offset:3px; border-radius:4px; }
+.global-navbar + .veil { z-index:45; }
+.moe-reader-gate .btn { margin:8px 8px 0 0; }
+
+/* Footer is content-sized and stays pinned to the bottom only via flex layout. */
+.global-footer { flex:none; margin-top:48px; padding-top:34px; padding-bottom:24px; }
+.global-footer > .moe-footer-grid { grid-template-columns:minmax(0,1.45fr) repeat(var(--footer-columns,4),minmax(0,1fr)); gap:clamp(18px,2.2vw,34px); }
+.global-footer .moe-footer-brand .logo {display:block;width:94px;height:43px;}
+.global-footer .moe-footer-brand .logo img {width:100%;height:100%;object-fit:contain;object-position:left center;}
+.global-footer .moe-footer-column ul { gap:3px; }
+.global-footer .moe-footer-column li { min-width:0; }
+.global-footer .moe-footer-column a,.global-footer .moe-footer-help { min-height:23px; gap:4px; max-width:100%; text-align:left; font-size:13px; line-height:1.45; overflow-wrap:anywhere; justify-content:flex-start; }
+.moe-footer-socials { display:flex; flex-wrap:wrap; gap:8px 13px; margin-top:12px; }
+.global-footer .moe-footer-bottom {margin-top:22px;padding-top:14px;}
+@media(max-width:1100px){
+  .global-footer > .moe-footer-grid {grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr));}
+}
+@media(max-width:940px){
+  :root {--bar:60px;}
+  .global-navbar .bar {gap:12px;}
+  .global-navbar .bar > .logo {width:78px;height:42px;}
+  .global-navbar .logo img {height:36px;max-width:none;}
+  .global-navbar .bar nav {display:none;}
+  .global-navbar .tools {gap:8px;}
+  .global-navbar .tools .hamb,.global-navbar .tools .avatar {display:grid;}
+  .global-footer {padding-bottom:calc(100px + env(safe-area-inset-bottom,0px));}
+}
+@media(max-width:680px){
+  .global-footer {margin-top:34px;padding-top:22px;}
+  .global-footer > .moe-footer-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px;}
+  .global-footer .moe-footer-brand p {margin:10px 0;line-height:1.5;font-size:12px;}
+  .global-footer .moe-footer-column h2 {margin-bottom:8px;}
+  .global-footer .moe-footer-column ul {gap:2px;}
+  .global-footer .moe-footer-column a,.global-footer .moe-footer-help {min-height:25px;font-size:12px;line-height:1.4;}
+  .global-footer .moe-footer-email {margin-top:8px;}
+  .global-footer .moe-footer-bottom {margin-top:16px;padding-top:10px;}
+}
+
+.global-footer .moe-footer-toggle {display:none;}
+@media(max-width:680px){
+  .global-footer .moe-footer-column > h2 {display:none;}
+  .global-footer .moe-footer-toggle {display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;text-align:start;font-size:14px;font-weight:650;color:var(--fg);gap:8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere;}
+  .global-footer .moe-footer-toggle svg {transition:transform .2s;}
+  .global-footer .moe-footer-column[data-expanded="true"] .moe-footer-toggle svg {transform:rotate(180deg);}
+  .global-footer .moe-footer-column[data-expanded="false"] .moe-footer-column-content {display:none;}
+  .global-footer .moe-footer-column-content {padding-top:8px;}
+}

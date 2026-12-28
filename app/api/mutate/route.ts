@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { requireExpectedMember } from "@/lib/expected-member";
 import { parseAlgorithm } from "@/lib/algorithm";
 import { invalidatePublic, publicTags } from "@/lib/public-cache";
 import {
@@ -8,7 +9,6 @@ import {
   ip,
   limit,
   digest,
-  freshSettings,
   automatedCrawler,
   session,
 } from "@/lib/server";
@@ -68,6 +68,7 @@ export const POST = post(async (v) => {
   }
   const { user, owner, verified, access } = await gate(),
     member = user.id;
+  requireExpectedMember(v.expectedMember, member);
   if (op === "signin") {
     const event = "login:" + digest(await ip());
     const prior = await d
@@ -422,6 +423,7 @@ export const POST = post(async (v) => {
     invalidatePublic(publicTags.chapters, ...deleted.map(c => publicTags.chapterBook(c.book)));
   } else if (op === "settings" || op === "appearance") {
     const data = fields.parse(v.data);
+    if (Object.hasOwn(data,"shellConfig") || Object.hasOwn(data,"supportConfig") || Object.hasOwn(data,"supportEmail")) throw Error("forbidden");
     if (
       op === "appearance" &&
       Object.keys(data).some(
@@ -470,11 +472,7 @@ export const POST = post(async (v) => {
       }
       data.heroSlides = JSON.stringify(slides);
     }
-    await d
-      .from("settings")
-      .update({ data: { ...(await freshSettings()), ...data } })
-      .eq("id", true)
-      .throwOnError();
+    await d.rpc("patch_site_settings",{p_data:data}).throwOnError();
     invalidatePublic(publicTags.settings);
     if (Object.hasOwn(data,"algorithm")) invalidatePublic(publicTags.algorithm);
   } else if (op === "moderate") {
@@ -491,17 +489,18 @@ export const POST = post(async (v) => {
     );
     if (target.role === "Kurucu" || (!owner && target.role !== "Üye"))
       throw Error("forbidden");
+    if (op === "badge") {
+      if (!check(await d.rpc("save_member_badge", {
+        member_id: target.id,
+        expected_role: target.role,
+        new_badge: z.string().max(50).parse(v.badge),
+      }))) throw Error("forbidden");
+      return;
+    }
     const change =
       op === "ban"
         ? { banned: z.boolean().parse(v.banned) }
-        : op === "badge"
-          ? {
-              profile: {
-                ...target.profile,
-                badge: String(v.badge).slice(0, 50),
-              },
-            }
-          : { role: str.parse(v.role) };
+        : { role: str.parse(v.role) };
     await d
       .from("members")
       .update(change)

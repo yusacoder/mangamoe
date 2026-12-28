@@ -1,21 +1,29 @@
 "use client";
-import {useRef,useState,useEffect} from "react";
+import {useRef,useState,useEffect,useCallback} from "react";
 import dynamic from "next/dynamic";
-import { MessageCircleQuestion, X } from "lucide-react";
+import { Headphones,X } from "lucide-react";
 import styles from "./Support.module.css";
-const Chat=dynamic(()=>import("./SupportChat"),{ssr:false,loading:()=> <div className={styles.wait} role="status">MOE Destek yükleniyor…</div>});
-export default function SupportLauncher({enabled=true}:{enabled?:boolean}){
- const [open,setOpen]=useState(false),[started,setStarted]=useState(false);
+const Center=dynamic(()=>import("./SupportCenter"),{ssr:false,loading:()=> <div className={styles.wait} role="status">MOE Destek yükleniyor…</div>});
+export default function SupportLauncher({enabled=true,launcherHidden=false}:{enabled?:boolean;launcherHidden?:boolean}){
+ const [open,setOpen]=useState(false);
  const launcher=useRef<HTMLButtonElement>(null);
+ const previous=useRef<HTMLElement|null>(null);
+ const close=useCallback(()=>{setOpen(false);(previous.current||launcher.current)?.focus();},[]);
+ const show=useCallback(()=>{previous.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setOpen(true);},[]);
+ useEffect(()=>{
+  if(!enabled)return;
+  window.addEventListener("moe:help-open",show);
+  return()=>window.removeEventListener("moe:help-open",show);
+ },[enabled,show]);
  useEffect(()=>{
   if(!open)return;
-  const close=(e:KeyboardEvent)=>{if(e.key==="Escape"){setOpen(false);launcher.current?.focus();}};
-  document.addEventListener("keydown",close);
-  return()=>document.removeEventListener("keydown",close);
- },[open]);
+  const key=(e:KeyboardEvent)=>{if(e.key==="Escape")close();};
+  document.addEventListener("keydown",key);
+  return()=>document.removeEventListener("keydown",key);
+ },[open,close]);
  if(!enabled)return null;
  return <aside className={styles.host} aria-label="MOE Destek">
-  <button ref={launcher} type="button" className={styles.launcher} aria-expanded={open} aria-controls="moe-support-panel" aria-label={open?"MOE Destek penceresini küçült":"MOE Destek penceresini aç"} onClick={()=>{setStarted(true);setOpen(v=>!v);}}>{open?<X size={24}/>:<MessageCircleQuestion size={25}/>}<span className={styles.launcherLabel}>Destek</span></button>
-  {started&&<div id="moe-support-panel" hidden={!open} className={styles.panel}><Chat visible={open} onMinimize={()=>{setOpen(false);launcher.current?.focus();}} onClose={()=>{setStarted(false);setOpen(false);launcher.current?.focus();}}/></div>}
+  {(!launcherHidden||open)&&<button ref={launcher} type="button" className={styles.launcher} aria-expanded={open} aria-controls="moe-support-panel" aria-label={open?"MOE Destek penceresini kapat":"MOE Destek penceresini aç"} onClick={open?close:show}>{open?<X size={24}/>:<Headphones size={24}/>}<span>Destek</span></button>}
+  {open&&<div id="moe-support-panel" className={styles.panel}><Center onClose={close}/></div>}
  </aside>;
 }

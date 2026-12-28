@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -25,6 +25,7 @@ import {
   type Panel,
 } from "@/lib/model";
 import { local, save, send } from "@/lib/client-data";
+import { accountMarker } from "@/lib/client-session";
 const ChapterComments=dynamic(()=>import("./CommunityFeedback").then(m=>m.ChapterComments),{ssr:false,loading:()=> <p role="status">Yorumlar yükleniyor…</p>});
 import styles from "./Reader.module.css";
 const modes = ["Dikey", "Tek sayfa", "Çift sayfa", "Webtoon"];
@@ -67,6 +68,7 @@ export default function Reader({
     tap = useRef(0),
     tapTimer = useRef(0),
     timer = useRef(0);
+  const accountInvalidated = useRef(false);
   const progressFingerprint = useRef("");
   const remoteFingerprint = useRef("");
   const progressPending = useRef(false);
@@ -92,16 +94,28 @@ export default function Reader({
   const member=s.user?.id, url=s.config?.url, key=s.config?.key;
   useEffect(()=>{
     if(!member||!url||!key)return;
-    const reset=()=>window.location.reload();
+    const reset=()=>{
+      if(accountInvalidated.current)return;
+      accountInvalidated.current=true;
+      window.location.reload();
+    };
+    const storageChanged=(e:StorageEvent)=>{
+      if(e.key===accountMarker && e.newValue!==member)reset();
+    };
     window.addEventListener("moe:account-changed",reset);
+    window.addEventListener("storage",storageChanged);
     import("@/lib/client").then(({browser})=>browser({url,key})).catch(()=>{});
-    return()=>window.removeEventListener("moe:account-changed",reset);
+    return()=>{
+      window.removeEventListener("moe:account-changed",reset);
+      window.removeEventListener("storage",storageChanged);
+    };
   },[member,url,key]);
   const vertical = opts.mode === 0 || opts.mode === 3,
     step = opts.mode === 2 ? 2 : 1;
   // Local bookmarks/position remain responsive. Only changed snapshots sync,
   // on the periodic batch or lifecycle exit, never on every scroll event.
   const persist = useCallback((sync = false) => {
+    if (accountInvalidated.current) return;
     const value = record.current;
     const fingerprint = JSON.stringify([value.page, value.offset, value.seen, value.seconds, value.marks]);
     if (progressFingerprint.current !== fingerprint) {
@@ -117,7 +131,7 @@ export default function Reader({
       const data = { ...value };
       fetch("/api/mutate", {
         method:"POST", keepalive:true, headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({op:"progress",data}),
+        body:JSON.stringify({op:"progress",data,expectedMember:member}),
       }).then(r=>{
         if (!r.ok) throw Error("progress");
       }).catch(()=>{
@@ -128,7 +142,7 @@ export default function Reader({
   },[cid,member,msg]);
 
   const flushEngagement = useCallback((force = false) => {
-    if (!s.online) return;
+    if (!s.online || accountInvalidated.current) return;
     const a = analytics.current;
     const now = Date.now();
     if (!a.opened && document.visibilityState !== "visible") return;
@@ -144,13 +158,13 @@ export default function Reader({
     a.seconds -= seconds;
     fetch("/api/algorithm", {
       method:"POST", keepalive:true, headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({book:book.id,chapter:cid,opened,activeSeconds:seconds,seen}),
+      body:JSON.stringify({book:book.id,chapter:cid,opened,activeSeconds:seconds,seen,expectedMember:member??null}),
     }).then(r=>{
       if (!r.ok) throw Error("engagement");
       a.opened = true;
       a.sentSeen = Math.max(a.sentSeen, seen);
     }).catch(()=>{}).finally(()=>{a.pending=false;});
-  },[s.online,book.id,cid]);
+  },[s.online,book.id,cid,member]);
   const jump = useCallback(
     (n: number, offset = 0) => {
       const i = Math.min(last, Math.max(0, n)),
@@ -186,7 +200,7 @@ export default function Reader({
       clearTimeout(tapTimer.current);
     };
   }, [s, cid, book, last]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!ready) return;
     save("reader:" + book.data.format, opts);
     const restore = () => jump(record.current.page, record.current.offset);
@@ -253,7 +267,7 @@ export default function Reader({
       if(elapsed>=1){ p.seconds+=Math.round(elapsed); a.seconds+=elapsed; }
       persist();
     };
-    const batch=()=>{ persist(true); flushEngagement(); };
+    const batch=()=>{ if(currentVisible && !accountInvalidated.current){ persist(true); flushEngagement(); } };
     const sample=setInterval(tick,2000);
     const flush=setInterval(batch,30000);
     const lifecycle=()=>{
@@ -387,7 +401,9 @@ export default function Reader({
       >
         <div
           className={"paper " + (vertical ? "stack" : "spread")}
+          aria-hidden={!ready}
           style={{
+            visibility: ready ? "visible" : "hidden",
             filter: "brightness(" + opts.light + "%)",
             width: zoom * 100 + "%",
             maxWidth: opts.width * zoom * (step === 2 ? 2 : 1),

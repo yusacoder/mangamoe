@@ -1,11 +1,11 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { settings, content, loadState, panels, identity } from "@/lib/server";
+import { settings, content, loadState, identity } from "@/lib/server";
 import { routes, link, art } from "@/lib/model";
 import { adminData } from "@/lib/admin";
 import Site from "@/components/Site";
-import Reader from "@/components/Reader";
 import Article from "@/components/Article";
+import PublicMaintenance from "@/components/PublicMaintenance";
+import {makeShellSnapshot} from "@/lib/shell-state";
 export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ path?: string[] }> };
 export async function generateMetadata({ params }: Props) {
@@ -49,18 +49,15 @@ export async function generateMetadata({ params }: Props) {
 }
 export default async function Page({ params }: Props) {
   const { path = [] } = await params,
-    [page = "", id = "", cid = ""] = path;
+    [page = "", id = ""] = path;
   if (
-    (!Object.hasOwn(routes, page) && !["manga", "oku"].includes(page)) ||
+    (!Object.hasOwn(routes, page) && page !== "manga") ||
     path.length >
-      (page === "oku"
-        ? 3
-        : ["manga", "haberler", "profil"].includes(page)
-          ? 2
-          : 1)
+      (["manga", "haberler", "profil"].includes(page) ? 2 : 1)
   )
     notFound();
-  const s = await loadState(page, id, cid),
+  if (page === "yonetim" && !(await identity()).access.length) notFound();
+  const s = await loadState(page, id),
     item = s.items.find(
       (i) =>
         i.id === id && i.kind === (page === "haberler" ? "haber" : "manga"),
@@ -72,26 +69,14 @@ export default async function Page({ params }: Props) {
     !["profil", "yonetim"].includes(page)
   )
     return (
-      <main className="wrap">
-        <h1>Bakım sürüyor</h1>
-        <Link href="/profil">Oturum aç</Link>
-      </main>
+      <PublicMaintenance snapshot={makeShellSnapshot(s)}/>
     );
   if (
-    ((["manga", "oku"].includes(page) || (page === "haberler" && id)) &&
+    ((page === "manga" || (page === "haberler" && id)) &&
       !item) ||
     (page === "profil" && id && !s.people.some((p) => p.username === id))
   )
     notFound();
-  if (page === "oku" && item) {
-    if (!s.chapters.some((c) => c.book === id && c.id === cid)) notFound();
-    const images = await panels(id, cid);
-    if (images === null) notFound();
-    if (images.length)
-      return (
-        <Reader key={cid} state={s} book={item} cid={cid} pages={images} />
-      );
-  }
   const admin = page === "yonetim" && actor.verified ? await adminData() : null;
   return (
     <Site key={path.join("/")} initial={s} page={page} id={id} admin={admin}>

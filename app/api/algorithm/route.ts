@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { requireExpectedMember } from "@/lib/expected-member";
 import { post, slug } from "@/lib/http";
 import {
   check,
@@ -18,6 +19,7 @@ export const POST = post(async (v) => {
       activeSeconds: z.number().int().min(0).max(45),
       seen: z.number().int().min(0).max(500),
       opened: z.boolean(),
+      expectedMember: z.uuid().nullable().optional(),
     })
     .strict()
     .parse(v);
@@ -26,6 +28,7 @@ export const POST = post(async (v) => {
     identity(),
     freshSettings(),
   ]);
+  requireExpectedMember(data.expectedMember, user?.id);
   if (
     (cfg.members === "Evet" && !user) ||
     (cfg.maintenance === "Evet" && !owner)

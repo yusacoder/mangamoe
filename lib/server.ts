@@ -6,6 +6,7 @@ import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { publicCache, publicTags } from "./public-cache";
 import { malOAuthConfig } from "./mal-oauth";
+import { supportEnabled } from "./support-toggle";
 import {
   DEFAULT_ALGORITHM,
   parseAlgorithm,
@@ -259,6 +260,22 @@ export async function algorithmData(cfg: Fields) {
     300,
   )();
 }
+// Request-local memoization only: the public layout and its page share their
+// authenticated inbox read, never a shared/persistent private-data cache.
+const ownAlerts = cache(async (member: string) =>
+  check(await db().from("alerts").select("id,body,seen").eq("member",member)
+    .order("created_at",{ascending:false}).limit(80)),
+);
+export async function publicShellState() {
+  const [cfg,actor] = await Promise.all([settings(), identity()]);
+  return {
+    settings: cfg,
+    user: actor.user,
+    access: actor.access,
+    alerts: actor.user ? await ownAlerts(actor.user.id) : [],
+    config: active ? {url,key} : undefined,
+  };
+}
 export async function loadState(
   page: string,
   id: string,
@@ -314,7 +331,7 @@ export async function loadState(
     : chapters;
   const s: State = {
     items,
-    settings: cfg,
+    settings: { ...cfg, supportConfig: JSON.stringify({ enabled: supportEnabled(cfg.supportConfig) }) },
     online: true,
     config: { url, key, google: env.MOE_GOOGLE_ENABLED === "true", mal: !!malOAuthConfig(env) },
     user,
@@ -323,7 +340,13 @@ export async function loadState(
     chapters: allChapters.filter((c) => itemById.has(c.book)),
     people: check(profiles).map((p) => ({
       ...p,
-      profile: p.profile.private === "Evet" && p.id !== me ? {} : p.profile,
+      profile: p.id === me
+        ? p.profile
+        : p.profile.private === "Evet"
+          ? {}
+          : Object.fromEntries(["avatar", "banner", "bio", "social", "badge", "frame", "bannerItem"]
+              .filter(k => typeof p.profile[k] === "string")
+              .map(k => [k, p.profile[k]])),
     })),
     alerts: [],
     actions: [],
@@ -359,12 +382,7 @@ export async function loadState(
       page === "oku"
         ? Promise.resolve({ data: [], error: null })
         : d.from("shelf").select("book,status").eq("member", me),
-      d
-        .from("alerts")
-        .select("id,body,seen")
-        .eq("member", me)
-        .order("created_at", { ascending: false })
-        .limit(80),
+      page === "oku" ? Promise.resolve([]) : ownAlerts(me),
       page === "profil" && (!id || id === user?.username)
         ? d.from("mal").select("list").eq("member", me).maybeSingle()
         : Promise.resolve({ data: null }),
@@ -378,7 +396,7 @@ export async function loadState(
         .filter((x) => x.status)
         .map((x) => [x.book, x.status]),
     );
-    s.alerts = check(alerts);
+    s.alerts = alerts;
     s.mal = mal.data?.list;
     if (s.user)
       s.user.profile.owned = check(gifts)
@@ -417,36 +435,46 @@ export async function loadState(
     }
   }
   if (["talepler", "profil"].includes(page) || (page === "haberler" && !!id)) {
-    const activity = check(
-      await d
-        .from("activity")
-        .select("*")
-        .in("kind", ["block", "follow", "vote", "like", "comment", "request"])
-        .order("created_at", { ascending: false })
-        .limit(1000),
-    ) as Activity[];
-    const blocked = new Set(
-      activity
-        .filter(
-          (a) => a.kind === "block" && (a.member === me || a.subject === me),
-        )
-        .map((a) => (a.member === me ? a.subject : a.member)),
-    );
-    s.actions = activity
-      .filter(
-        (a) =>
-          !blocked.has(a.member) &&
-          (a.kind === "block"
-            ? a.member === me
-            : a.kind !== "comment" ||
-              (page === "haberler" &&
-                a.subject === id &&
-                itemById.get(id)?.kind === "haber")),
-      )
-      .map((a) => ({
-        ...a,
-        username: s.people.find((p) => p.id === a.member)?.username,
-      }));
+    // Do not serialize unrelated discussions, arbitrary toggle bodies, or the
+    // entire public social graph into every profile/news/request response.
+    const profileId = page === "profil" &&
+      (id ? s.people.find((p) => p.username === id)?.id : me);
+    const blockRows = me ? check(await d.from("activity")
+      .select("id,member,kind,subject,created_at")
+      .eq("kind", "block")
+      .or("member.eq." + me + ",subject.eq." + me)
+      .limit(1000)) : [];
+    const blocked = new Set(blockRows.map(a => a.member === me ? a.subject : a.member));
+    let activity: Activity[] = [];
+    if (profileId) {
+      activity = check(await d.from("activity")
+        .select("id,member,kind,subject,created_at")
+        .eq("kind","follow")
+        .or("member.eq." + profileId + ",subject.eq." + profileId)
+        .order("created_at", { ascending: false }).limit(1000))
+        .map(a => ({ ...a, body: "" }));
+      // Only the viewer's block state for the current profile reaches the UI.
+      activity.push(...blockRows.filter(a => a.member === me && a.subject === profileId)
+        .map(a => ({ ...a, body: "" })));
+    } else if (page === "talepler" || (page === "haberler" && itemById.get(id)?.kind === "haber")) {
+      const request = page === "talepler";
+      const posts = check(await d.from("activity")
+        .select("id,member,kind,subject,body,created_at,reply,pinned,spoiler")
+        .eq("kind", request ? "request" : "comment")
+        .eq("subject", request ? "talepler" : id)
+        .order("created_at", { ascending: false }).limit(1000)) as Activity[];
+      const visible = posts.filter(a => !blocked.has(a.member));
+      const postIds = new Set(visible.map(a=>a.id));
+      const reactions = visible.length ? check(await d.rpc("discussion_reactions", {
+        post_kind: request ? "request" : "comment",
+        post_subject: request ? "talepler" : id,
+      })).filter((a: Activity) => postIds.has(a.subject)).map((a: Activity)=>({...a,body:""})) : [];
+      activity = [...visible,...reactions];
+    }
+    s.actions = activity.filter(a => !blocked.has(a.member)).map(a => ({
+      ...a,
+      username: s.people.find((p) => p.id === a.member)?.username,
+    }));
   }
   if (page === "" || page === "populer") {
     const ranked = await algorithmPromise;

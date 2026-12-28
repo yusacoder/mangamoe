@@ -13,3 +13,9 @@
 .stars{color:#edae39;font-size:1.3rem;display:inline-flex;gap:.2rem}.stars button{background:none!important;color:inherit!important;border:0!important;padding:0 .15rem!important;font-size:1.75rem;cursor:pointer}
 .thread{padding-left:.5rem;border-left:1px solid #393939;min-width:0}.thread .section{margin:.5rem 0}.status{color:#ff9fa7}.card details summary{cursor:pointer;color:#ff9fa7}
 @media(max-width:420px){.summary{grid-template-columns:1fr}.card,.form{padding:.8rem}.header{align-items:flex-start}}
+/* Long handles, badges and small viewport replies must not stretch the reader. */
+.person > div {min-width:0;overflow-wrap:anywhere}
+.bar progress {min-width:0}
+.bar > span {flex:none}
+.header select {max-width:100%;min-width:0}
+.thread .section,.thread .card,.thread .form {max-width:100%}

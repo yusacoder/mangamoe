@@ -1,26 +1,15 @@
 "use client";
 import Loading from "./Loading";
-import { useState, useEffect, useRef, useMemo, type ReactNode, type CSSProperties, type ComponentProps } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, type ReactNode, type CSSProperties, type ComponentProps } from "react";
 import NextLink from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Search,
-  Bell,
-  Menu,
-  X,
-  UserRound,
-  Shuffle,
   BookOpen,
-  Library,
   ChevronRight,
   ChevronLeft,
   Plus,
   Check,
-  Home,
-  Compass,
-  History,
-  Shield,
   Star,
   Share2,
   Layers3,
@@ -49,9 +38,8 @@ import { artImage, coverSizes } from "@/lib/responsive-art";
 const Community = dynamic(() => import("./Community"), { loading: () => <p role="status">Yorumlar yükleniyor…</p> });
 const MangaReviews = dynamic(() => import("./CommunityFeedback").then(m=>m.MangaReviews), { ssr: false, loading: () => <p role="status">Değerlendirmeler yükleniyor…</p> });
 import detailStyles from "./MangaDetail.module.css";
-import SiteFooter from "./SiteFooter";
-import SupportLauncher from "./SupportLauncher";
-import { supportEnabled } from "@/lib/support-toggle";
+import { useGlobalActions, useGlobalInbox } from "./GlobalProviders";
+import { makeShellSnapshot } from "@/lib/shell-state";
 import SiteInformation, { informationPages } from "./SiteInformation";
 import { FORMATS } from "@/lib/catalog";
 import { parseHeroSlides, validHeroImage, type HeroSlide } from "@/lib/hero";
@@ -64,15 +52,6 @@ type Props = {
   admin: Record<string, Record<string, unknown>[]> | null;
   children: ReactNode;
 };
-const nav = ["", "mangalar", "turler", "populer", "haberler"];
-const mobile = [
-  ["", Home, "Ana Sayfa"],
-  ["mangalar", Compass, "Keşfet"],
-  ["kutuphanem", Library, "Kütüphanem"],
-  ["gecmis", History, "Geçmiş"],
-  ["profil", UserRound, "Profilim"],
-  ["yonetim", Shield, "Yönetim"],
-] as const;
 // Visible catalog/footer/reader links must not speculatively execute full dynamic routes.
 function Link(props:ComponentProps<typeof NextLink>){
   return <NextLink {...props} prefetch={false}/>;
@@ -123,21 +102,20 @@ function ReviewsWhenVisible({book,user}:{book:string;user?:State["user"]}){
 
 export default function Site({ initial, page, id, admin, children }: Props) {
   const params = useSearchParams();
+  const trendPage = page==="populer"&&params.get("trend")==="1";
+  const { publish, notify:msg }=useGlobalActions();
+  const inbox=useGlobalInbox();
   const requestedFormat = page === "mangalar" && FORMATS.includes(params.get("format") || "") ? params.get("format") || "" : "";
   const [s, set] = useState(initial),
-    [overlay, open] = useState(""),
-    [q, query] = useState(""),
     [genre, filter] = useState(""),
     [format, chooseFormat] = useState(requestedFormat),
     [demographic, chooseDemographic] = useState(""),
     [limit, more] = useState(24),
-    [message, msg] = useState(""),
     [newest, sort] = useState(true),
     [volume, vol] = useState(""),
     [term, search] = useState("");
   useEffect(() => { chooseFormat(requestedFormat); more(24); }, [requestedFormat]);
-  const router = useRouter(),
-    cfg = s.settings,
+  const cfg = s.settings,
     me = s.user;
   const books = useMemo(()=>s.items.filter(x=>x.kind==="manga"),[s.items]);
   const news = useMemo(()=>s.items.filter(x=>x.kind==="haber")
@@ -164,50 +142,16 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     const c = progress(x)?.chapter || part(x)[0]?.id;
     return c ? read(x.id, c) : link(x);
   };
-  const menu = split(cfg.nav).filter((k) => nav.includes(k));
-  const logo = (
-    <Link href="/" className="logo" aria-label="Manga Moe ana sayfa">
-      <img src={art(cfg.logo || "/moe-logo.svg")} alt="MOE" />
-    </Link>
-  );
-  const random = (
-    <button
-      className="random"
-      onClick={() => {
-        const list = books.filter((x) => x.id !== id);
-        if (list.length)
-          router.push(
-            link(
-              list[crypto.getRandomValues(new Uint32Array(1))[0] % list.length],
-            ),
-          );
-        else msg("Başka seri bulunmuyor.");
-        open("");
-      }}
-    >
-      <Shuffle size={17} />
-      Rastgele Manga
-    </button>
-  );
   useEffect(() => {
     if (initial.user) set(initial);
     else set({ ...initial, shelf: local("shelf", {}), progress: local("progress", []) });
   }, [initial]);
-  useEffect(() => {
-    if ("serviceWorker" in navigator)
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") open(""); };
-    const resetAccount = () => {
-      // A genuine cross-tab account boundary: discard all private RSC/browser state.
-      window.location.reload();
-    };
-    window.addEventListener("keydown", esc);
-    window.addEventListener("moe:account-changed", resetAccount);
-    return () => {
-      window.removeEventListener("keydown", esc);
-      window.removeEventListener("moe:account-changed", resetAccount);
-    };
-  }, []);
+  useLayoutEffect(()=>{
+    publish(makeShellSnapshot(initial),initial.items.filter(x=>x.kind==="manga"||x.kind==="haber").map(x=>({
+      id:x.id,kind:x.kind,title:x.data.title||"",cover:x.data.cover||"",
+      search:fold([x.data.title,x.data.aliases,x.data.genres,x.data.ja,x.data.en,x.data.original,x.data.writer,x.data.artist].join(" ")),href:link(x),
+    })));
+  },[initial,publish]);
   useEffect(() => {
     if (!id || !initial.online || !["manga", "haberler"].includes(page)) return;
     let sent = false;
@@ -221,41 +165,23 @@ export default function Site({ initial, page, id, admin, children }: Props) {
     onVisible();
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [id, initial.online, page]);
-  const member = initial.user?.id, authUrl = initial.config?.url, authKey = initial.config?.key;
-  useEffect(() => {
-    if (!member || !authUrl || !authKey) return;
-    let live = true;
-    let unsubscribe: (()=>void)|undefined;
-    import("@/lib/realtime-alerts").then(({subscribeAlerts})=>{
-      if(!live)return;
-      unsubscribe=subscribeAlerts({url:authUrl,key:authKey},member,alert=>{
-        set(old=>{
-          if(old.user?.id!==member || old.alerts.some(x=>x.id===alert.id))return old;
-          return {...old,alerts:[alert,...old.alerts].slice(0,100)};
-        });
-      });
-    }).catch(()=>{});
-    return()=>{live=false;unsubscribe?.()};
-  },[member,authUrl,authKey]);
-  useEffect(() => {
-    if (message) {
-      const t = setTimeout(() => msg(""), 3200);
-      return () => clearTimeout(t);
-    }
-  }, [message]);
+  const shelfPending = useRef(new Set<string>());
   async function list(x: Item, status: string) {
+    if(shelfPending.current.has(x.id))return;
+    shelfPending.current.add(x.id);
     try {
-      const shelf = { ...s.shelf, [x.id]: status };
-      if (me) await send("shelf", { id: x.id, status });
-      else save("shelf", shelf);
-      set({ ...s, shelf });
-      msg(
-        status
-          ? "Kütüphanene eklendi" + (!me ? " · Bu cihazda" : "")
-          : "Listeden çıkarıldı",
-      );
+      if (me) await send("shelf", { id: x.id, status, expectedMember: me.id });
+      else {
+        // Guest lists are local; merge with the latest stored list to avoid
+        // losing a second quick change on a different manga.
+        save("shelf", {...local<State["shelf"]>("shelf",{}),[x.id]:status});
+      }
+      set(old => old.user?.id !== me?.id ? old : {...old,shelf:{...old.shelf,[x.id]:status}});
+      msg(status ? "Kütüphanene eklendi" + (!me ? " · Bu cihazda" : "") : "Listeden çıkarıldı");
     } catch {
       msg("Kaydedilemedi.");
+    } finally {
+      shelfPending.current.delete(x.id);
     }
   }
   const add = (x: Item) => (
@@ -407,7 +333,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
         : page === "gecmis"
           ? history
           : page === "populer"
-            ? popular
+            ? (trendPage?trending:popular)
             : books;
   const isCatalog = ["mangalar", "turler", "populer"].includes(page);
   const formats = FORMATS;
@@ -451,117 +377,6 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   const community = <Community s={s} subject={id || page} notify={msg} />;
   return (
     <>
-      <header className={page ? "moe-site-header" : "moe-site-header moe-home-header"}>
-        <div className="bar">
-          {logo}
-          <nav>
-            {(menu.length ? ["", ...menu.filter(Boolean)] : nav).map((k) => (
-              <Link
-                key={k}
-                className={k === page ? "active" : ""}
-                href={"/" + k}
-              >
-                {routes[k]}
-              </Link>
-            ))}
-            {random}
-          </nav>
-          <div className="tools">
-            <button aria-label="Ara" onClick={() => open("search")}>
-              <Search />
-            </button>
-            <Link aria-label="Bildirimler" href="/bildirimler">
-              <Bell />
-              {s.alerts.some((a) => !a.seen) && <i />}
-            </Link>
-            <Link className="avatar" aria-label="Profilim" href="/profil">
-              {me?.profile.avatar ? (
-                <img alt="" src={art(me.profile.avatar)} />
-              ) : (
-                <UserRound size={20} />
-              )}
-            </Link>
-            <button
-              className="hamb"
-              aria-label="Menü"
-              onClick={() => open("menu")}
-            >
-              <Menu />
-            </button>
-          </div>
-        </div>
-      </header>
-      {overlay && (
-        <div className="veil" onClick={() => open("")}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            className={overlay === "menu" ? "drawer" : "finder"}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="head">
-              {overlay === "menu" ? logo : <h2>Ara</h2>}
-              <button aria-label="Kapat" onClick={() => open("")}>
-                <X />
-              </button>
-            </div>
-            {overlay === "menu" ? (
-              <>
-                {[
-                  ...nav,
-                  "talepler",
-                  "magaza",
-                  "liderler",
-                  "ekip",
-                  "basvuru",
-                  ...(s.access.length ? ["yonetim"] : []),
-                ].map((k) => (
-                  <Link key={k} onClick={() => open("")} href={"/" + k}>
-                    {routes[k]}
-                  </Link>
-                ))}
-                {random}
-              </>
-            ) : (
-              <>
-                <input
-                  autoFocus
-                  value={q}
-                  onChange={(e) => query(e.target.value)}
-                  placeholder="Manga veya haber ara…"
-                />
-                {[...books, ...news]
-                  .filter((x) =>
-                    fold(
-                      [
-                        x.data.title,
-                        x.data.aliases,
-                        x.data.genres,
-                        x.data.ja,
-                      ].join(" "),
-                    ).includes(fold(q)),
-                  )
-                  .slice(0, 12)
-                  .map((x) => (
-                    <Link
-                      className="entry"
-                      key={x.id}
-                      onClick={() => open("")}
-                      href={link(x)}
-                    >
-                      <img {...artImage(art(x.data.cover),"","80px",80,120)} alt="" loading="lazy" decoding="async"/>
-                      {x.data.title}
-                    </Link>
-                  ))}
-                {q &&
-                  !s.items.some((x) =>
-                    fold(Object.values(x.data).join(" ")).includes(fold(q)),
-                  ) && <p>Sonuç bulunamadı.</p>}
-              </>
-            )}
-          </div>
-        </div>
-      )}
       <main className={page ? "wrap" : "home"}>
         {!page &&
           home.map((i) =>
@@ -587,7 +402,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                   : i === 1
                     ? "gecmis"
                     : i === 3 || i === 4
-                      ? "populer"
+                      ? (i===4?"populer?trend=1":"populer")
                       : "mangalar",
                 i === 1
                   ? "resume"
@@ -601,7 +416,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
           )}
         {!page && <HomeDiscover empty={!books.length} online={s.online} />}
         {page && page !== "manga" && page !== "oku" && !id && (
-          <h1>{routes[page]}</h1>
+          <h1>{trendPage?"Trend Mangalar":routes[page]}</h1>
         )}
         {[
           "mangalar",
@@ -721,11 +536,6 @@ export default function Site({ initial, page, id, admin, children }: Props) {
             {row("Benzer Mangalar",similar([item]))}
           </div>
         )}
-        {page === "oku" && (
-          <Link href="/profil" className="btn">
-            Okumak için oturum aç
-          </Link>
-        )}
         {page === "haberler" && item && (
           <>
             {children}
@@ -758,7 +568,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
           ))}
         {["profil", "ekip", "magaza", "liderler", "bildirimler"].includes(
           page,
-        ) && <Account s={s} page={page} id={id} notify={msg} />}
+        ) && <Account s={page==="bildirimler"&&inbox.member===s.user?.id?{...s,alerts:inbox.alerts}:s} page={page} id={id} notify={msg} />}
         {["talepler", "basvuru"].includes(page) && community}
         {informationPages.includes(page) && <SiteInformation page={page} settings={cfg}/>}
         {page === "yeni-bolumler" && (
@@ -775,21 +585,6 @@ export default function Site({ initial, page, id, admin, children }: Props) {
           </section>
         )}
       </main>
-      <SiteFooter logo={logo} signedIn={!!me} admin={!!s.access.length}/>
-      <div className="dock">
-        {mobile.slice(0, s.access.length ? 6 : 5).map(([k, Icon, label]) => (
-          <Link className={k === page ? "active" : ""} key={k} href={"/" + k}>
-            <Icon />
-            {label}
-          </Link>
-        ))}
-      </div>
-      {!["oku","yonetim"].includes(page) && <SupportLauncher enabled={supportEnabled(cfg.supportConfig)} />}
-      {message && (
-        <div className="toast" role="status">
-          {message}
-        </div>
-      )}
     </>
   );
 }

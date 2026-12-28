@@ -6,6 +6,11 @@ import { art } from "@/lib/model";
 import {
   PROFILE_IMAGES,
   cropRect,
+  boundCrop,
+  defaultCrop,
+  readCrops,
+  MOBILE_BANNER,
+  profileImageVariant,
   imageTypes,
   type ImageCrop,
   type ImageKind,
@@ -15,11 +20,13 @@ import styles from "./ProfileImageEditor.module.css";
 export default function ProfileImageEditor({
   kind,
   current,
+  savedCrop,
   config,
   onSaved,
 }: {
   kind: ImageKind;
   current: string | undefined;
+  savedCrop?: string;
   config: { url: string; key: string };
   onSaved: () => void;
 }) {
@@ -28,35 +35,48 @@ export default function ProfileImageEditor({
   const input = useRef<HTMLInputElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
     image = useRef<HTMLImageElement | null>(null),
-    drag = useRef<{ x: number; y: number; cx: number; cy: number } | null>(
-      null,
-    ),
-    xhr = useRef<XMLHttpRequest | null>(null);
+    pointers = useRef(new Map<number, { x: number; y: number }>()),
+    gesture = useRef<{
+      x: number;
+      y: number;
+      distance: number;
+      crop: ImageCrop;
+    } | null>(null),
+    xhr = useRef<XMLHttpRequest | null>(null),
+    saving = useRef(false);
   const [file, setFile] = useState<File | null>(null),
-    [crop, setCrop] = useState<ImageCrop>({ zoom: 1, x: 50, y: 50 }),
+    [source, setSource] = useState<string | undefined>(undefined),
+    [crop, setCrop] = useState<ImageCrop>(defaultCrop),
+    [mobileCrop, setMobileCrop] = useState<ImageCrop>(defaultCrop),
+    [device, setDevice] = useState<"desktop" | "mobile">("desktop"),
     [loaded, setLoaded] = useState(false),
-    [preview, setPreview] = useState(""),
     [status, setStatus] = useState(""),
     [percent, setPercent] = useState<number | null>(null);
-  const busy = percent !== null;
+  const busy = percent !== null,
+    activeCrop = device === "mobile" ? mobileCrop : crop;
+  const changeCrop = (fn: (old: ImageCrop) => ImageCrop) =>
+    (device === "mobile" ? setMobileCrop : setCrop)((old) =>
+      boundCrop(fn(old)),
+    );
   useEffect(() => {
     if (!file) return;
     const url = URL.createObjectURL(file),
       img = new Image();
     let mounted = true;
     img.onload = () => {
-      if (mounted) {
-        if (
-          img.naturalWidth * img.naturalHeight > 30_000_000 ||
-          img.naturalWidth > 10000 ||
-          img.naturalHeight > 10000
-        ) {
-          setStatus("Görsel boyutları çok büyük.");
-          return;
-        }
-        image.current = img;
-        setLoaded(true);
+      if (!mounted) return;
+      if (
+        img.naturalWidth * img.naturalHeight > 30_000_000 ||
+        img.naturalWidth > 10000 ||
+        img.naturalHeight > 10000 ||
+        img.naturalWidth < 16 ||
+        img.naturalHeight < 16
+      ) {
+        setStatus("Görsel boyutları desteklenmiyor.");
+        return;
       }
+      image.current = img;
+      setLoaded(true);
     };
     img.onerror = () => {
       if (mounted) setStatus("Görsel açılamadı.");
@@ -73,30 +93,41 @@ export default function ProfileImageEditor({
     const img = image.current,
       cn = canvas.current,
       ctx = cn.getContext("2d");
+    const size = kind === "banner" && device === "mobile" ? "mobile" : kind;
+    const shape = size === "mobile" ? MOBILE_BANNER : spec;
+    // Only a small preview canvas is updated during local gestures. No
+    // data URL, image reload, network request or lossy encoding per movement.
+    cn.width = 640;
+    cn.height = Math.round((640 * shape.height) / shape.width);
     if (!ctx) return;
     try {
-      const r = cropRect(img.naturalWidth, img.naturalHeight, kind, crop);
-      cn.width = spec.width;
-      cn.height = spec.height;
+      const rect = cropRect(
+        img.naturalWidth,
+        img.naturalHeight,
+        size,
+        activeCrop,
+      );
+      ctx.imageSmoothingQuality = "high";
+      ctx.fillStyle = "#111216";
+      ctx.fillRect(0, 0, cn.width, cn.height);
       ctx.drawImage(
         img,
-        r.left,
-        r.top,
-        r.width,
-        r.height,
+        rect.left,
+        rect.top,
+        rect.width,
+        rect.height,
         0,
         0,
         cn.width,
         cn.height,
       );
-      setPreview(cn.toDataURL("image/webp", 0.88));
     } catch {
       setStatus("Görsel kırpılamadı.");
     }
-  }, [loaded, crop, kind, spec.width, spec.height]);
+  }, [loaded, activeCrop, kind, device, spec]);
   useEffect(() => () => xhr.current?.abort(), []);
-  const choose = (f?: File) => {
-    if (!f || busy) return;
+  const choose = (f?: File, existing = false) => {
+    if (!f || saving.current) return;
     if (!imageTypes.includes(f.type) || !f.size || f.size > spec.max) {
       setStatus(
         "JPEG, PNG veya WebP seç. Boyut sınırı: " +
@@ -106,70 +137,103 @@ export default function ProfileImageEditor({
       return;
     }
     setLoaded(false);
-    setPreview("");
+    setSource(existing ? current : undefined);
     setStatus("");
-    setCrop({ zoom: 1, x: 50, y: 50 });
+    setDevice("desktop");
+    const previous = existing
+      ? readCrops(savedCrop)
+      : { desktop: defaultCrop, mobile: defaultCrop };
+    setCrop(previous.desktop);
+    setMobileCrop(previous.mobile);
     setFile(f);
+  };
+  async function reedit() {
+    const url = profileImageVariant(current, "source");
+    if (!url || url === current || busy || saving.current) return;
+    setStatus("Kaynak görsel hazırlanıyor…");
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw Error();
+      const blob = await res.blob();
+      choose(new File([blob], "kaynak.webp", { type: blob.type }), true);
+    } catch {
+      setStatus("Kaynak görsel açılamadı. Yeni dosya seçebilirsin.");
+    }
+  }
+  const snapshot = () => {
+    const values = [...pointers.current.values()];
+    if (!values.length) {
+      gesture.current = null;
+      return;
+    }
+    const a = values[0],
+      b = values[1];
+    gesture.current = {
+      x: b ? (a.x + b.x) / 2 : a.x,
+      y: b ? (a.y + b.y) / 2 : a.y,
+      distance: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0,
+      crop: activeCrop,
+    };
   };
   const reset = () => {
     setFile(null);
+    setSource(undefined);
     setLoaded(false);
-    setPreview("");
-    setCrop({ zoom: 1, x: 50, y: 50 });
+    setCrop(defaultCrop);
+    setMobileCrop(defaultCrop);
+    setDevice("desktop");
     if (input.current) input.current.value = "";
   };
   async function upload() {
-    if (!loaded || !canvas.current || busy) return;
+    if (!loaded || !file || saving.current) return;
+    saving.current = true;
     setPercent(0);
     setStatus("Görsel hazırlanıyor…");
     try {
-      const blob = await new Promise<Blob>((resolve, reject) =>
-        canvas.current!.toBlob(
-          (b) => (b ? resolve(b) : reject(Error())),
-          "image/webp",
-          0.88,
-        ),
-      );
-      if (blob.size > spec.max || !imageTypes.includes(blob.type))
-        throw Error();
-      const signed = await send(
-        "sign",
-        { kind, bytes: blob.size, mime: blob.type },
-        "profile-media",
-      );
-      if (!signed?.path || !signed?.token || !signed?.uploadId) throw Error();
-      const dest = new URL(
-        "/storage/v1/object/upload/sign/" +
-          spec.bucket +
-          "/" +
-          String(signed.path).split("/").map(encodeURIComponent).join("/"),
-        config.url,
-      );
-      dest.searchParams.set("token", signed.token);
-      await new Promise<void>((resolve, reject) => {
-        const r = new XMLHttpRequest();
-        xhr.current = r;
-        r.open("PUT", dest.href);
-        r.setRequestHeader("apikey", config.key);
-        r.setRequestHeader("x-upsert", "false");
-        r.setRequestHeader("Content-Type", blob.type);
-        r.upload.onprogress = (e) => {
-          if (e.lengthComputable)
-            setPercent(Math.round((e.loaded / e.total) * 90));
-        };
-        r.onload = () =>
-          r.status >= 200 && r.status < 300 ? resolve() : reject(Error());
-        r.onerror = () => reject(Error());
-        r.onabort = () => reject(Error());
-        r.send(blob);
-      });
+      // Upload the actual selected file once. Sharp validates bytes and
+      // encodes the requested final resolution only once on the server.
+      const blob = file;
+      let uploadId: string | undefined;
+      if (!source) {
+        const signed = await send(
+          "sign",
+          { kind, bytes: blob.size, mime: blob.type },
+          "profile-media",
+        );
+        if (!signed?.path || !signed?.token || !signed?.uploadId) throw Error();
+        const dest = new URL(
+          "/storage/v1/object/upload/sign/" +
+            spec.bucket +
+            "/" +
+            String(signed.path).split("/").map(encodeURIComponent).join("/"),
+          config.url,
+        );
+        dest.searchParams.set("token", signed.token);
+        await new Promise<void>((resolve, reject) => {
+          const r = new XMLHttpRequest();
+          xhr.current = r;
+          r.open("PUT", dest.href);
+          r.setRequestHeader("apikey", config.key);
+          r.setRequestHeader("x-upsert", "false");
+          r.setRequestHeader("Content-Type", blob.type);
+          r.upload.onprogress = (e) => {
+            if (e.lengthComputable)
+              setPercent(Math.round((e.loaded / e.total) * 90));
+          };
+          r.onload = () =>
+            r.status >= 200 && r.status < 300 ? resolve() : reject(Error());
+          r.onerror = () => reject(Error());
+          r.onabort = () => reject(Error());
+          r.send(blob);
+        });
+        uploadId = signed.uploadId;
+      }
       setPercent(96);
       setStatus("Görsel kaydediliyor…");
-      // Browser crop is already baked into the prepared blob. The server
-      // separately validates the bytes, dimensions and re-encodes safely.
+      // The server applies both independently selected crops.
       await send(
         "finish",
-        { kind, uploadId: signed.uploadId, crop: { zoom: 1, x: 50, y: 50 } },
+        { kind, uploadId, source, crop, mobileCrop },
         "profile-media",
       );
       setPercent(100);
@@ -182,11 +246,13 @@ export default function ProfileImageEditor({
       );
     } finally {
       xhr.current = null;
+      saving.current = false;
       setPercent(null);
     }
   }
   async function remove() {
-    if (busy || !current) return;
+    if (saving.current || !current) return;
+    saving.current = true;
     setPercent(0);
     try {
       await send("remove", { kind }, "profile-media");
@@ -196,6 +262,7 @@ export default function ProfileImageEditor({
     } catch {
       setStatus("Görsel kaldırılamadı.");
     } finally {
+      saving.current = false;
       setPercent(null);
     }
   }
@@ -231,36 +298,66 @@ export default function ProfileImageEditor({
           <ImagePlus size={18} />{" "}
           {file ? file.name : "Dosya seç veya buraya bırak"}
         </button>
-        {preview || current ? (
+        {loaded || current ? (
           <div
-            className={kind === "avatar" ? styles.square : styles.wide}
+            className={
+              kind === "avatar"
+                ? styles.square
+                : device === "mobile"
+                  ? styles.mobile
+                  : styles.wide
+            }
             onPointerDown={(e) => {
               if (!loaded || busy) return;
-              drag.current = {
-                x: e.clientX,
-                y: e.clientY,
-                cx: crop.x,
-                cy: crop.y,
-              };
+              pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
               e.currentTarget.setPointerCapture(e.pointerId);
+              snapshot();
             }}
             onPointerMove={(e) => {
-              if (!drag.current) return;
-              const d = drag.current;
-              setCrop((c) => ({
-                ...c,
-                x: Math.max(0, Math.min(100, d.cx - (e.clientX - d.x) * 0.3)),
-                y: Math.max(0, Math.min(100, d.cy - (e.clientY - d.y) * 0.3)),
+              if (
+                busy ||
+                !pointers.current.has(e.pointerId) ||
+                !gesture.current
+              )
+                return;
+              pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+              const [a, b] = [...pointers.current.values()],
+                g = gesture.current;
+              const x = b ? (a.x + b.x) / 2 : a.x,
+                y = b ? (a.y + b.y) / 2 : a.y;
+              const distance = b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+              const rect = e.currentTarget.getBoundingClientRect();
+              changeCrop(() => ({
+                zoom:
+                  g.distance && distance
+                    ? (g.crop.zoom * distance) / g.distance
+                    : g.crop.zoom,
+                x: g.crop.x - ((x - g.x) * 100) / Math.max(1, rect.width),
+                y: g.crop.y - ((y - g.y) * 100) / Math.max(1, rect.height),
               }));
             }}
-            onPointerUp={() => {
-              drag.current = null;
+            onPointerUp={(e) => {
+              pointers.current.delete(e.pointerId);
+              snapshot();
             }}
-            onPointerCancel={() => {
-              drag.current = null;
+            onPointerCancel={(e) => {
+              pointers.current.delete(e.pointerId);
+              snapshot();
+            }}
+            onLostPointerCapture={(e) => {
+              pointers.current.delete(e.pointerId);
+              snapshot();
             }}
           >
-            <img src={preview || art(current)} alt={label + " önizleme"} />
+            {loaded ? (
+              <canvas
+                ref={canvas}
+                role="img"
+                aria-label={label + " önizleme"}
+              />
+            ) : (
+              <img src={art(current)} alt={label + " önizleme"} />
+            )}
           </div>
         ) : (
           <div className={styles.placeholder}>
@@ -268,22 +365,54 @@ export default function ProfileImageEditor({
             Henüz görsel seçilmedi
           </div>
         )}
+        {!file &&
+          current &&
+          profileImageVariant(current, "source") !== current && (
+            <button
+              type="button"
+              disabled={busy}
+              className={styles.fileButton}
+              onClick={reedit}
+            >
+              Mevcut görseli düzenle
+            </button>
+          )}
       </div>
-      <canvas ref={canvas} hidden aria-hidden="true" />
       {loaded && (
         <div className={styles.crop}>
+          {kind === "banner" && (
+            <div className={styles.controls}>
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={device === "desktop"}
+                onClick={() => setDevice("desktop")}
+              >
+                Masaüstü önizleme
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={device === "mobile"}
+                onClick={() => setDevice("mobile")}
+              >
+                Mobil önizleme
+              </button>
+            </div>
+          )}
           <label>
-            Yakınlaştırma ({crop.zoom.toFixed(1)}×)
+            Yakınlaştırma ({activeCrop.zoom.toFixed(1)}×)
             <input
               type="range"
               min="1"
               max="4"
               step=".1"
-              value={crop.zoom}
+              value={activeCrop.zoom}
               disabled={busy}
-              onChange={(e) =>
-                setCrop((c) => ({ ...c, zoom: +e.currentTarget.value }))
-              }
+              onChange={(e) => {
+                const value = Number(e.currentTarget.value);
+                changeCrop((c) => ({ ...c, zoom: value }));
+              }}
             />
           </label>
           <label>
@@ -292,11 +421,12 @@ export default function ProfileImageEditor({
               type="range"
               min="0"
               max="100"
-              value={crop.x}
+              value={activeCrop.x}
               disabled={busy}
-              onChange={(e) =>
-                setCrop((c) => ({ ...c, x: +e.currentTarget.value }))
-              }
+              onChange={(e) => {
+                const value = Number(e.currentTarget.value);
+                changeCrop((c) => ({ ...c, x: value }));
+              }}
             />
           </label>
           <label>
@@ -305,32 +435,78 @@ export default function ProfileImageEditor({
               type="range"
               min="0"
               max="100"
-              value={crop.y}
+              value={activeCrop.y}
               disabled={busy}
-              onChange={(e) =>
-                setCrop((c) => ({ ...c, y: +e.currentTarget.value }))
-              }
+              onChange={(e) => {
+                const value = Number(e.currentTarget.value);
+                changeCrop((c) => ({ ...c, y: value }));
+              }}
             />
           </label>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setCrop({ zoom: 1, x: 50, y: 50 })}
-          >
-            Kırpmayı sıfırla
-          </button>
-          {kind === "banner" && preview && (
-            <div className={styles.devices}>
-              <div>
-                <small>Masaüstü</small>
-                <img src={preview} alt="Masaüstü banner önizleme" />
-              </div>
-              <div>
-                <small>Mobil</small>
-                <img src={preview} alt="Mobil banner önizleme" />
-              </div>
-            </div>
-          )}
+          <div className={styles.controls}>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label="Sola taşı"
+              onClick={() => changeCrop((c) => ({ ...c, x: c.x + 5 }))}
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label="Sağa taşı"
+              onClick={() => changeCrop((c) => ({ ...c, x: c.x - 5 }))}
+            >
+              →
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label="Yukarı taşı"
+              onClick={() => changeCrop((c) => ({ ...c, y: c.y + 5 }))}
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label="Aşağı taşı"
+              onClick={() => changeCrop((c) => ({ ...c, y: c.y - 5 }))}
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label="Uzaklaştır"
+              onClick={() => changeCrop((c) => ({ ...c, zoom: c.zoom - 0.1 }))}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label="Yakınlaştır"
+              onClick={() => changeCrop((c) => ({ ...c, zoom: c.zoom + 0.1 }))}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => changeCrop((c) => ({ ...c, x: 50, y: 50 }))}
+            >
+              Ortala
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => changeCrop(() => defaultCrop)}
+            >
+              Kırpmayı sıfırla
+            </button>
+          </div>
         </div>
       )}
       {percent !== null && (

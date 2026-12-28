@@ -159,3 +159,42 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+.wide {
+  aspect-ratio: 2560/650;
+}
+.mobile {
+  display: block;
+  width: 100%;
+  aspect-ratio: 12/5;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  border-radius: 6px;
+  background: #111216;
+}
+.square canvas,
+.wide canvas,
+.mobile canvas,
+.mobile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.square {
+  width: min(208px, 100%);
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.controls button {
+  flex: 1 1 auto;
+}
+.controls button[aria-pressed="true"] {
+  border-color: #dc2a46;
+  color: #fff;
+  background: #621726;
+}

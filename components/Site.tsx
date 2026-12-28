@@ -43,6 +43,7 @@ import { useGlobalActions, useGlobalInbox } from "./GlobalProviders";
 import { makeShellSnapshot } from "@/lib/shell-state";
 import SiteInformation, { informationPages } from "./SiteInformation";
 import { FORMATS } from "@/lib/catalog";
+import { heroAsset } from "@/lib/hero-assets";
 import { parseHeroSlides, validHeroImage, type HeroSlide } from "@/lib/hero";
 const Admin = dynamic(() => import("./Admin"), { loading: Loading });
 const Account = dynamic(() => import("./Account"), { loading: Loading });
@@ -718,6 +719,18 @@ function legacyHero(item: Item): PublicHeroSlide {
   };
 }
 
+function heroArt({slide, item}: PublicHeroSlide) {
+  const d = item?.data || {};
+  const desktop = heroAsset(art(slide.desktop || d.banner || d.cover || slide.mobile));
+  const mobile = heroAsset(art(slide.mobile || d.cover || slide.desktop || d.banner));
+  return {
+    desktop: artImage(desktop, "", "100vw", 1920, 1080),
+    mobile: artImage(mobile, "", "100vw", 680, 850),
+  };
+}
+
+type HeroMove = { to: number; direction: "right" | "left"; automatic: boolean };
+
 function Hero({
   slides,
   part,
@@ -735,30 +748,108 @@ function Hero({
     [hover, setHover] = useState(false),
     [focused, setFocused] = useState(false),
     [manualPause, setManualPause] = useState(false),
+    [visible, setVisible] = useState(true),
+    [reduced, setReduced] = useState(false),
+    [loaded, setLoaded] = useState(false),
+    [request, setRequest] = useState<HeroMove | null>(null),
+    [motion, setMotion] = useState<{from:number; direction: HeroMove["direction"]} | null>(null),
+    currentImage = useRef<HTMLImageElement>(null),
+    pending = useRef<HTMLImageElement>(null),
     touch = useRef({ x: 0, y: 0 });
-  const i = index % slides.length,
-    {slide,item:x,desktopZoom=1,mobileZoom=1} = slides[i],
-    d = x?.data || {},
+  const count = slides.length, i = index % count,
+    {slide,item:x} = slides[i], d = x?.data || {},
     title = slide.title || d.title || "Manga Moe",
     description = slide.description || d.description || d.synopsis || "",
     n = x ? part(x).length : 0,
-    desktop = art(slide.desktop || d.banner || d.cover || slide.mobile),
-    mobile = art(slide.mobile || d.cover || slide.desktop || d.banner);
-  const imageStyle = {
-    "--hero-desktop-focus": slide.desktopX + "% " + slide.desktopY + "%",
-    "--hero-mobile-focus": slide.mobileX + "% " + slide.mobileY + "%",
-    "--hero-desktop-zoom": desktopZoom,
-    "--hero-mobile-zoom": mobileZoom,
-  } as CSSProperties;
+    paused = hover || focused || manualPause || !visible || reduced,
+    next = (i + 1) % count;
+  const first = heroArt(slides[0]);
+
   useEffect(() => {
-    if (hover || focused || manualPause || slides.length < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = setTimeout(() => go((i + 1) % slides.length), slide.duration * 1000);
+    if (currentImage.current?.complete) setLoaded(true);
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => {
+      setVisible(!document.hidden);
+      setReduced(media.matches);
+    };
+    sync();
+    media.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      media.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (paused || !loaded || count < 2 || request) return;
+    const timer = setTimeout(() => {
+      setRequest({to:next, direction:"right", automatic:true});
+    }, slide.duration * 1000);
     return () => clearTimeout(timer);
-  }, [i,hover,focused,manualPause,slides.length,slide.duration]);
-  const step = (by: number) => go((i + slides.length + by) % slides.length);
+  }, [paused,loaded,count,request,next,slide.duration]);
+
+  // Keep the same keyed picture mounted from warm-up through display and exit.
+  // The browser selects only the correct mobile/desktop source.
+  const warm = loaded && visible && !manualPause && !reduced && !motion;
+  const target = request ? request.to % count : warm ? next : i;
+  const targetArt = heroArt(slides[target]);
+  useEffect(() => {
+    if (!request) return;
+    const image = pending.current;
+    if (!image || target === i || (request.automatic && paused)) {
+      setRequest(null);
+      return;
+    }
+    let cancelled = false;
+    const finish = () => {
+      if (cancelled) return;
+      cancelled = true;
+      if (image.complete && image.naturalWidth) {
+        setMotion(reduced ? null : {from:i,direction:request.direction});
+        go(target);
+        setRequest(null);
+      } else {
+        // Don't replace the current art with a broken frame.
+        const after = (target + 1) % count;
+        setRequest(request.automatic && after !== i ? {...request,to:after} : null);
+      }
+    };
+    const decode = () => image.decode ? image.decode().then(finish, finish) : finish();
+    if (image.complete) decode();
+    else {
+      image.addEventListener("load",decode);
+      image.addEventListener("error",finish);
+    }
+    const timeout = setTimeout(finish, 15000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+      image.removeEventListener("load",decode);
+      image.removeEventListener("error",finish);
+    };
+  }, [request,i,target,targetArt.desktop.src,targetArt.mobile.src,paused,count,reduced]);
+
+  useEffect(() => {
+    if (!motion) return;
+    const cleanup = setTimeout(() => setMotion(null), 540);
+    return () => clearTimeout(cleanup);
+  }, [motion]);
+
+  function select(to: number, direction: HeroMove["direction"]) {
+    if (to === i) { setRequest(null); return; }
+    setMotion(null);
+    setRequest({to, direction, automatic:false});
+  }
+  const step = (by: number) => select((i + count + by) % count, by > 0 ? "right" : "left");
+  const layers = [i];
+  if (motion && slides[motion.from] && motion.from !== i) layers.push(motion.from);
+  if (target !== i && !layers.includes(target)) layers.push(target);
+
   return (
     <section
       className="hero moe-featured-hero"
+      data-motion={motion?.direction}
       aria-label="Öne çıkan mangalar"
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
@@ -768,13 +859,33 @@ function Hero({
       onTouchEnd={(e) => {
         const dx = e.changedTouches[0].clientX - touch.current.x;
         const dy = e.changedTouches[0].clientY - touch.current.y;
-        if (slides.length > 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) step(dx > 0 ? -1 : 1);
+        if (count > 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy))
+          select((i + count + (dx > 0 ? -1 : 1)) % count, dx > 0 ? "right" : "left");
       }}
     >
-      <picture className="moe-hero-picture" key={slide.id} style={imageStyle}>
-        <source media="(max-width: 680px)" srcSet={artImage(mobile,"","100vw",680,850).srcSet || mobile} sizes="100vw" />
-        <img {...artImage(desktop,"","100vw",1920,1080)} alt="" loading="eager" fetchPriority="high" decoding="async" />
-      </picture>
+      <link rel="preload" as="image" media="(max-width: 680px)" href={first.mobile.src}
+        imageSrcSet={first.mobile.srcSet} imageSizes="100vw" fetchPriority="high" />
+      <link rel="preload" as="image" media="(min-width: 681px)" href={first.desktop.src}
+        imageSrcSet={first.desktop.srcSet} imageSizes="100vw" fetchPriority="high" />
+      {layers.map(j => {
+        const entry = slides[j], s = entry.slide, {desktop,mobile} = heroArt(entry);
+        const layer = j === i ? "current" : j === motion?.from ? "leaving" : "pending";
+        const imageStyle = {
+          "--hero-desktop-focus": s.desktopX + "% " + s.desktopY + "%",
+          "--hero-mobile-focus": s.mobileX + "% " + s.mobileY + "%",
+          "--hero-desktop-zoom": entry.desktopZoom ?? 1,
+          "--hero-mobile-zoom": entry.mobileZoom ?? 1,
+        } as CSSProperties;
+        return (
+          <picture className="moe-hero-picture" key={s.id} data-layer={layer} style={imageStyle}>
+            <source media="(max-width: 680px)" srcSet={mobile.srcSet || mobile.src} sizes="100vw" />
+            <img {...desktop} ref={layer === "pending" ? pending : layer === "current" ? currentImage : undefined}
+              alt="" loading="eager" fetchPriority={layer === "pending" && !request ? "low" : "high"}
+              decoding="async" onLoad={j === i ? () => setLoaded(true) : undefined}
+              onError={j === i ? () => setLoaded(true) : undefined} />
+          </picture>
+        );
+      })}
       <div className="copy" key={"t" + slide.id}>
         <div className="eyebrow"><i /> ÖNE ÇIKANLAR</div>
         <h1>{x ? <Link href={link(x)}>{title}</Link> : title}</h1>
@@ -801,7 +912,7 @@ function Hero({
           <div aria-label="Slayt seçimi">
             {slides.map(({slide:v,item},j)=>(
               <button key={v.id} aria-label={v.title || item?.data.title || "Slayt "+(j+1)}
-                className={i===j?"now":""} aria-current={i===j?"true":undefined} onClick={()=>go(j)} />
+                className={i===j?"now":""} aria-current={i===j?"true":undefined} onClick={()=>select(j, j > i ? "right" : "left")} />
             ))}
           </div>
           <button className="moe-slider-pause" aria-label={manualPause ? "Otomatik geçişi başlat" : "Otomatik geçişi duraklat"} onClick={()=>setManualPause(old=>!old)}>

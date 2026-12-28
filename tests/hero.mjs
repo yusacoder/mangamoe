@@ -1,3 +1,4 @@
+import { heroAsset } from '../lib/hero-assets.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHeroSlides, normalizeHeroSlides, validHeroImage } from '../lib/hero.ts';
@@ -18,4 +19,12 @@ test('hero settings reject unsafe URLs, duplicate IDs and malformed settings',()
   assert.equal(normalizeHeroSlides([{...slide,duration:1}]),null);
   assert.equal(normalizeHeroSlides([{...slide,book:'../secret'}]),null);
   assert.equal(parseHeroSlides('{}'),null);
+});
+
+test('hero copies match exact source URLs and respect subsequent editor changes', () => {
+  const src = 'https://chainsawman.dog/assets/portal/img/top/visual/visual2.webp';
+  assert.match(heroAsset(src), /^\/hero\/chainsaw-man-m-[a-f0-9]{10}\.webp$/);
+  for (const other of [src + '?v=2', '/new.webp', 'https://example.com/edit.jpg']) {
+    assert.equal(heroAsset(other), other);
+  }
 });

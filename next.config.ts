@@ -12,6 +12,10 @@ const config: NextConfig = {
   async headers() {
     return [
       {
+        source: "/hero/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
         source: "/:path*",
         headers: Object.entries({
           "X-Content-Type-Options": "nosniff",

@@ -33,7 +33,7 @@ try {
         links.add(url);
     };
     assert.equal(prefetchRequests.length,0,"no speculative initial RSC fetches");
-    const heroImage = p.locator(".hero picture img");
+    const heroImage = p.locator(".hero picture[data-layer=current] img");
     await p.waitForFunction(el=>el.complete && el.naturalWidth>0,await heroImage.elementHandle());
     const selected=await heroImage.evaluate(el=>{const u=new URL(el.currentSrc,location.origin);return {path:u.pathname,source:u.searchParams.get("url")};});
     assert.equal(selected.path,"/_next/image");

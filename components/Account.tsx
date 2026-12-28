@@ -213,7 +213,7 @@ export default function Account({
                   setAuthMessage(
                     signup
                       ? "Kayıt tamamlanamadı. Kullanıcı adını, e-postanı ve şifreni kontrol et."
-                      : "Oturum açılamadı. Bilgilerini ve e-posta doğrulamasını kontrol et.",
+                      : "Oturum açılamadı. E-posta adresini ve şifreni kontrol et.",
                   );
                   return;
                 }
@@ -222,7 +222,7 @@ export default function Account({
                   router.refresh();
                 } else {
                   setAuthMessage(
-                    "Doğrulama bağlantısı için e-postanı kontrol et.",
+                    "Oturum başlatılamadı. Lütfen tekrar oturum açmayı dene.",
                   );
                 }
               } catch {

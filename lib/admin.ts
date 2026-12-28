@@ -1,3 +1,4 @@
+import {groupVotes} from "./requests";
 import { check, gate } from "./server";
 export async function adminData() {
   const { access, verified, d } = await gate();
@@ -88,6 +89,13 @@ export async function adminData() {
         );
       })(),
     );
+  if(can("moderasyon"))work.push((async()=>{
+    const votes=check(await d.rpc("discussion_reactions",{post_kind:"request",post_subject:"talepler"}))
+    const posts=check(await d.from("activity").select("id,body").eq("kind","request").eq("subject","talepler"))
+    const count=new Map<string,number>()
+    for(const a of groupVotes(posts,votes))count.set(a.subject,(count.get(a.subject)||0)+1)
+    out.voteCounts=Array.from(count,([id,total])=>({id,total}))
+  })())
   const counters: Promise<{
     label: string;
     value: number | null;

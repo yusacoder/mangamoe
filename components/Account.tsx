@@ -1,4 +1,5 @@
 "use client";
+import Inbox from "./Inbox"
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -159,14 +160,7 @@ export default function Account({
   const auth = () => browser(s.config!).auth;
   if (page === "bildirimler")
     return me ? (
-      <>
-        <button onClick={() => run("seen")}>Tümünü okundu işaretle</button>
-        {s.alerts.map((a) => (
-          <p className={a.seen ? "" : "active"} key={a.id}>
-            {a.body}
-          </p>
-        ))}
-      </>
+<Inbox key={me.id} member={me.id} alerts={s.alerts}/>
     ) : (
       <Link href="/profil">Oturum aç</Link>
     );

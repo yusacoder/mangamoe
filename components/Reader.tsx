@@ -615,7 +615,7 @@ export default function Reader({
       {comments && (
         <aside className={"options "+styles.comments} aria-label="Bölüm yorumları">
           <div className="head"><h2>Bölüm yorumları</h2><button aria-label="Yorumları kapat" onClick={() => discuss(false)}><X/></button></div>
-          <ChapterComments chapter={cid} user={s.user} />
+          {s.online&&<ChapterComments chapter={cid} user={s.user} />}
         </aside>
       )}
       {notice && (

@@ -127,6 +127,10 @@ test("actual route with mocked provider: flow, account binding, denial, optional
         },
       },
     };
+    const lookup = {};
+    const js=ts.transpileModule(fs.readFileSync(new URL("../lib/manga-lookup.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    new Function("require","exports",js)(name=>name==="./server"?modules["@/lib/server"]:{},lookup);
+    modules["@/lib/manga-lookup"]=lookup;
     const exports = {};
     new Function("require", "exports", compiled)((name) => {
       if (!(name in modules)) throw Error(name);

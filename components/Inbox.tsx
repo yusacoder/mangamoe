@@ -1,0 +1,176 @@
+"use client";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useState } from "react";
+import {
+  Bell,
+  BookOpen,
+  MessageCircle,
+  UserRound,
+  Trash2,
+  Check,
+  Heart,
+} from "lucide-react";
+import { send, local, save } from "@/lib/client-data";
+import type { State } from "@/lib/model";
+type Alert = State["alerts"][number];
+function group(a: Alert) {
+  if (a.event?.startsWith("request:") || /taleb|talep/i.test(a.body))
+    return "Talepler";
+  if (/bölüm/i.test(a.body)) return "Bölümler";
+  if (/yorum|yanıt/i.test(a.body)) return "Yorumlar";
+  if (/yasak|uyarı/i.test(a.body)) return "Moderasyon";
+  if (/takip|giriş|oturum/i.test(a.body)) return "Hesap";
+  return "Duyurular";
+}
+const icons = {
+  Talepler: Heart,
+  Bölümler: BookOpen,
+  Yorumlar: MessageCircle,
+  Hesap: UserRound,
+  Moderasyon: Bell,
+  Duyurular: Bell,
+};
+export default function Inbox({
+  alerts,
+  member,
+  mini = false,
+}: {
+  alerts: Alert[];
+  member: string;
+  mini?: boolean;
+}) {
+  const key = "inbox:" + member;
+  const [unread, toggle] = useState(false),
+    [category, choose] = useState(""),
+    [muted, mute] = useState<string[]>(() => local(key, [])),
+    [busy, lock] = useState(false),
+    [error, warn] = useState("");
+  const router = useRouter();
+  async function act(id?: string, erase = false) {
+    lock(true);
+    warn("");
+    try {
+      await send(id ? "alertOne" : "seen", {
+        id,
+        erase,
+        expectedMember: member,
+      });
+      router.refresh();
+    } catch {
+      warn("İşlem tamamlanamadı.");
+    } finally {
+      lock(false);
+    }
+  }
+  const rows = alerts.filter(
+    (a) =>
+      (!unread || !a.seen) &&
+      (category ? category === group(a) : !muted.includes(group(a))),
+  );
+  return (
+    <div className="inbox">
+      <div className="row">
+        <button disabled={busy} onClick={() => act()}>
+          Tümünü okundu işaretle
+        </button>
+        {mini && <Link href="/bildirimler">Tümü →</Link>}
+      </div>
+      {!mini && (
+        <>
+          <div className="row">
+            <select
+              aria-label="Bildirim türü"
+              onChange={(e) => choose(e.target.value)}
+            >
+              <option value="">Tümü</option>
+              {Object.keys(icons).map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+            <label>
+              <input
+                type="checkbox"
+                checked={unread}
+                onChange={() => toggle(!unread)}
+              />{" "}
+              Okunmamış
+            </label>
+          </div>
+          <details>
+            <summary>Bu cihazda gösterilecek bildirimler</summary>
+            {Object.keys(icons).map((x) => (
+              <label key={x}>
+                <input
+                  type="checkbox"
+                  checked={!muted.includes(x)}
+                  onChange={() => {
+                    const next = muted.includes(x)
+                      ? muted.filter((y) => y !== x)
+                      : [...muted, x];
+                    mute(next);
+                    save(key, next);
+                  }}
+                />
+                {x}
+              </label>
+            ))}
+          </details>
+        </>
+      )}
+      {error}
+      <div aria-live="polite">
+        {!rows.length && "Gösterilecek bildirim yok."}
+        {rows.slice(0, mini ? 5 : 80).map((a) => {
+          const c = group(a),
+            Icon = icons[c],
+            url =
+              c === "Talepler"
+                ? "/talepler" +
+                  (a.event?.startsWith("request:")
+                    ? "#" + a.event.split(":")[1]
+                    : "")
+                : c === "Bölümler"
+                  ? "/yeni-bolumler"
+                  : c === "Hesap"
+                    ? "/profil"
+                    : "";
+          return (
+            <div className="alertRow" data-new={!a.seen} key={a.id}>
+              <Icon size={19} />
+              <div>
+                {url ? <Link href={url}>{a.body}</Link> : a.body}
+                <small>
+                  {c}{" "}
+                  {a.created_at &&
+                    " · " +
+                      new Date(a.created_at).toLocaleString("tr-TR", {
+                        dateStyle: "short",
+                        timeStyle: "short",
+                        timeZone: "Europe/Istanbul",
+                      })}
+                </small>
+              </div>
+              {!a.seen && (
+                <button
+                  disabled={busy}
+                  aria-label="Okundu işaretle"
+                  onClick={() => act(a.id)}
+                >
+                  <Check size={17} />
+                </button>
+              )}
+              <button
+                disabled={busy}
+                aria-label="Bildirimi sil"
+                onClick={() => act(a.id, true)}
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

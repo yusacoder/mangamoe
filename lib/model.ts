@@ -64,7 +64,7 @@ export type State = {
   online: boolean;
   progress: Progress[];
   shelf: Fields;
-  alerts: { id: string; body: string; seen: boolean }[];
+  alerts: { id: string; body: string; seen: boolean; created_at?:string; event?:string }[];
   people: Person[];
   actions: Activity[];
   mal?: Fields[];
@@ -119,7 +119,7 @@ export const shelves = [
   "Favorilerim",
 ];
 export const categories = [
-  "Manga Haberleri",
+  "Manga Haberleri", "Manhwa Haberleri", "Manga Moe Güncellemeleri",
   "Anime Haberleri",
   "Yeni Seriler",
   "Yeni Bölümler",
@@ -148,7 +148,7 @@ export const routes: Fields = {
   profil: "Profilim",
   bildirimler: "Bildirimler",
   yonetim: "Yönetim Paneli",
-  talepler: "Çeviri Talepleri",
+  talepler: "Manga Talep Merkezi",
   magaza: "Mağaza",
   liderler: "Liderlik Tablosu",
   yardim: "Yardım Merkezi",

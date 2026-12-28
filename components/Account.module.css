@@ -75,7 +75,7 @@
 }
 .form input:focus-visible,
 .card button:focus-visible {
-  outline: 2px solid #ef5366;
+  outline: 2px solid #a78bfa;
   outline-offset: 3px;
 }
 .password {
@@ -114,21 +114,21 @@
 .card .status {
   margin: 0;
   font-size: 13px;
-  color: #ff9da8;
+  color: #a78bfa;
   overflow-wrap: anywhere;
 }
 .status:empty {
   display: none;
 }
 .primary {
-  background: #cb213e;
+  background: #7c3aed;
   color: white;
   font-weight: 700;
-  border: 1px solid #dd334c;
+  border: 1px solid #8b5cf6;
 }
 .switch {
   border: 0;
-  color: #ff8593;
+  color: #a78bfa;
   margin-top: 8px;
   background: transparent;
   font-size: 14px;

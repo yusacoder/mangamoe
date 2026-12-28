@@ -1,4 +1,6 @@
 "use client";
+import {unpack,formats,stages} from "@/lib/requests"
+import Article from "./Article"
 import { localDate } from "@/lib/model";
 import { useState } from "react";
 import Link from "next/link";
@@ -383,13 +385,20 @@ export default function Admin({
   const memberRows = (rows.members || s.people).filter((p) =>
     fold(String(p.username) + " " + String(p.role)).includes(fold(memberQuery)),
   );
+  const [requestFilter,setRequestFilter]=useState("")
+  const requests=(rows.activity||[]).filter(x=>x.kind==="request"&&!unpack(String(x.body)).merged)
+  const username=(x:Record<string,unknown>)=>String(rows.members?.find(m=>m.id===x.member)?.username||"Üye")
+  const votes=(x:Record<string,unknown>)=>Number(rows.voteCounts?.find(m=>m.id===x.id)?.total||0)
   const activityRows = (rows.activity || []).filter(
     (x) =>
+      (x.kind!=="request"||requests.includes(x))&&
+      (tab!=="moderasyon"||!requestFilter||requests.includes(x)&&["all","top",unpack(String(x.body)).format,unpack(String(x.body)).stage].includes(requestFilter))&&
       (x.kind === "application") === (tab === "basvuru") &&
       fold(
-        String(x.kind) + " " + String(x.subject) + " " + String(x.body),
+        String(x.kind) + " " + String(x.subject) + " " + username(x)+" "+String(x.body),
       ).includes(fold(activityQuery)),
   );
+  if(requestFilter==="top")activityRows.sort((a,b)=>votes(b)-votes(a))
   const auditRows = (rows.audit || []).filter((x) =>
     fold(
       String(x.created_at) + " " + String(x.action) + " " + String(x.resource),
@@ -833,6 +842,7 @@ export default function Admin({
                         Bu kayıt yalnızca taslak olarak saklanabilir.
                       </p>
                     )}
+                  {tab==="haber"&&<details><summary>Haber önizlemesi</summary><Article item={{data:d,id,kind:"haber"}}/></details>}
                   {tab === "haber" && (
                     <div className="row">
                       {[
@@ -904,7 +914,7 @@ export default function Admin({
                     Kaydet
                   </button>
                   {items.some((x) => x.id === id) && (
-                    <button
+                    <button className="destructive"
                       type="button"
                       onClick={() =>
                         confirm("Kayıt silinsin mi?") &&
@@ -933,13 +943,32 @@ export default function Admin({
                 setActivityPage(0);
               }}
             />
+            {tab==="moderasyon"&&<select aria-label="Talep filtresi" value={requestFilter} onChange={e=>{setRequestFilter(e.target.value);setActivityPage(0)}}>
+<option value="">Tüm kayıtlar</option><option value="all">Yeni talepler ({requests.length})</option><option value="top">En çok oy alanlar</option>
+{[...stages,...formats].map(v=><option key={v} value={v}>{v} ({requests.filter(x=>[unpack(String(x.body)).stage,unpack(String(x.body)).format].includes(v)).length})</option>)}</select>}
             {paginate(activityRows, activityPage).map((a) => (
               <div className="panel" key={String(a.id)}>
                 <small>
                   {String(a.kind)} · {String(a.subject)} ·{" "}
                   {String(a.created_at || "")}
                 </small>
-                <p>{String(a.body)}</p>
+                {a.kind==="request"?(()=>{
+const r=unpack(String(a.body))
+return <div><h3>{r.title} · {r.format} · {votes(a)} oy</h3><small>@{username(a)} · {r.stage}</small><p>{r.note}</p>
+{s.access.includes("owner")&&<>
+<form onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);run("requestStatus",{id:a.id,stage:data.get("stage"),note:data.get("note"),rights:data.has("rights")})}}>
+<select name="stage" aria-label="Durum" defaultValue={r.stage}>{stages.map(x=><option key={x}>{x}</option>)}</select>
+<input name="note" defaultValue={r.admin} placeholder="Herkese açık yönetici açıklaması" maxLength={500}/>
+<label><input type="checkbox" name="rights"/> Yayın izinlerini kontrol ettim</label>
+<button className="btn" disabled={busy}>Durumu kaydet</button></form>
+{r.stage===stages[2]&&<button onClick={()=>{
+const data={...r};for(const k of ["note","schema","stage","admin","merged"])delete data[k]
+choose("manga");set({...data,state:"Taslak",direction:"Sağdan sola"});setEditing(true);setEditExisting(false)
+}}>Manga taslağını hazırla</button>}
+{requests.length>1&&<select value="" aria-label="Birleştir" onChange={e=>{if(e.target.value&&confirm("Oylar tekilleştirilerek bu talep seçilen kayda bağlansın mı?"))run("mergeRequests",{id:a.id,target:e.target.value})}}>
+<option value="">Başka taleple birleştir…</option>{requests.filter(x=>x.id!==a.id).map(x=><option key={String(x.id)} value={String(x.id)}>{unpack(String(x.body)).title} · @{username(x)}</option>)}</select>}
+</>}</div>})():<p>{String(a.body)}</p>}
+
                 {tab === "moderasyon" && (
                   <div className="moe-admin-toolbar">
                     <button
@@ -952,7 +981,7 @@ export default function Admin({
                     >
                       {a.pinned ? "Çöz" : "Sabitle"}
                     </button>
-                    <button
+                    <button className="destructive"
                       onClick={() =>
                         confirm("Silinsin mi?") && run("moderate", { id: a.id })
                       }
@@ -1062,7 +1091,7 @@ export default function Admin({
                   (s.access.includes("owner")
                     ? p.role !== "Kurucu"
                     : p.role === "Üye") && (
-                    <button
+                    <button className="destructive"
                       onClick={() =>
                         run("ban", { id: p.id, banned: !p.banned })
                       }

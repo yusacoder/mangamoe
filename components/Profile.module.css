@@ -19,7 +19,7 @@
   overflow: hidden;
   position: relative;
   background:
-    radial-gradient(ellipse at 18% 32%, #791a2c 0, transparent 58%),
+    radial-gradient(ellipse at 18% 32%, #30204b 0, transparent 58%),
     linear-gradient(115deg, #252129, #08090d 70%);
 }
 .profileBanner::after {
@@ -106,9 +106,9 @@
   color: #cfd0d8;
 }
 .founder {
-  background: #4f1822;
-  color: #ff98a5;
-  border: 1px solid #8e303f;
+  background: #30204b;
+  color: #a78bfa;
+  border: 1px solid #6d28d9;
 }
 .badge {
   background: #272333;
@@ -197,9 +197,9 @@
   cursor: pointer;
 }
 .actionPrimary {
-  background: #c61938;
+  background: #7c3aed;
   color: white;
-  border: 1px solid #d82a48;
+  border: 1px solid #7c3aed;
 }
 .actionSecondary {
   background: #1d1e24;
@@ -212,7 +212,7 @@
   border: 1px solid #72323d;
 }
 .profilePage :is(button, a, input, select, textarea):focus-visible {
-  outline: 2px solid #ff6176;
+  outline: 2px solid #a78bfa;
   outline-offset: 3px;
 }
 .profileNav {
@@ -251,8 +251,8 @@
 }
 .profileNav button svg { flex: 0 0 18px; }
 .profileNav button[aria-pressed="true"] {
-  color: #ff516c;
-  border-bottom-color: #e72a47;
+  color: #a78bfa;
+  border-bottom-color: #8b5cf6;
 }
 .tabContent:not([hidden]) {
   display: grid;
@@ -287,7 +287,7 @@
   margin: 8px 0 0;
 }
 .kicker {
-  color: #e35b70;
+  color: #a78bfa;
   letter-spacing: 0.12em;
   font-size: 10px;
   font-weight: 750;
@@ -297,7 +297,7 @@
   display: flex;
   gap: 4px;
   align-items: center;
-  color: #e88193;
+  color: #a78bfa;
   font-size: 13px;
   white-space: nowrap;
 }
@@ -316,7 +316,7 @@
   min-width: 0;
 }
 .stat svg {
-  color: #ef5670;
+  color: #a78bfa;
 }
 .stat b {
   font-size: clamp(20px, 3vw, 30px);
@@ -492,7 +492,7 @@
   margin: 6px 0 0;
 }
 .securityRows > div > svg {
-  color: #e75e73;
+  color: #a78bfa;
 }
 .mfaForm {
   padding: 15px 0;
@@ -594,7 +594,7 @@
   flex-wrap: wrap;
 }
 .activityList article a {
-  color: #ef8294;
+  color: #a78bfa;
 }
 .activityList article small {
   color: #92939b;
@@ -629,3 +629,11 @@
 .profileBanner {height:auto;aspect-ratio:2560/650}
 .profileBanner picture {display:block;width:100%;height:100%}
 @media(max-width:520px){.profileBanner{aspect-ratio:12/5}}
+.profileHeader,.role,.founder,.badge,.stat,.profilePage .profileNav button{background:transparent;border-color:transparent;box-shadow:none}
+.profileBanner::after{content:none}
+.profilePage .founder,.profileNav button[aria-pressed="true"]{color:var(--light)}
+.profilePage .profileNav button[aria-pressed="true"]{border-bottom:2px solid var(--brand)}
+.profilePage h1,.profilePage p{overflow-wrap:anywhere}
+.profileNav{overflow-x:auto}
+@media(min-width:1024px){.profileNav{flex-wrap:wrap}}
+.profilePage .contentPanel{background:transparent;border:0;padding-inline:0}

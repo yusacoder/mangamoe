@@ -3,15 +3,15 @@
 .header h2,.header p{margin:.25rem 0}.header p,.person small,.person time{color:#aaa;font-size:.85rem}
 .header label{display:grid;gap:.3rem}.header select{min-width:10rem}
 .summary{display:grid;grid-template-columns:minmax(100px,1fr) minmax(200px,2fr);gap:1rem;padding:1rem;border:1px solid #333;background:#151515;border-radius:12px;align-items:center}
-.summary strong{font-size:2.5rem}.summary small{font-size:.85rem;color:#aaa}.bar{display:flex;gap:.4rem;align-items:center;font-size:.85rem}.bar progress{flex:1;width:100%;height:8px;accent-color:#e81935}
+.summary strong{font-size:2.5rem}.summary small{font-size:.85rem;color:#aaa}.bar{display:flex;gap:.4rem;align-items:center;font-size:.85rem}.bar progress{flex:1;width:100%;height:8px;accent-color:#8b5cf6}
 .form,.card{padding:1rem;border:1px solid #303030;background:#151515;border-radius:12px;display:grid;gap:.6rem;min-width:0}
 .form textarea{width:100%;resize:vertical;min-height:90px;box-sizing:border-box}
 .card p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .controls{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
-.controls button,.section>button{cursor:pointer;min-height:36px;border:1px solid #383838;background:#202020;color:inherit;padding:5px 12px;border-radius:8px}.controls button[aria-pressed=true]{border-color:#e81935;color:#ff7486}.controls button:disabled{opacity:.55;cursor:not-allowed}
+.controls button,.section>button{cursor:pointer;min-height:36px;border:1px solid #383838;background:#202020;color:inherit;padding:5px 12px;border-radius:8px}.controls button[aria-pressed=true]{border-color:#8b5cf6;color:#a78bfa}.controls button:disabled{opacity:.55;cursor:not-allowed}
 .person{display:flex;align-items:center;gap:.75rem}.person img,.avatar{width:36px;height:36px;object-fit:cover;border-radius:50%;flex-shrink:0}.avatar{display:grid;place-items:center;background:#333}.person time{display:block}.person a{font-weight:600}
 .stars{color:#edae39;font-size:1.3rem;display:inline-flex;gap:.2rem}.stars button{background:none!important;color:inherit!important;border:0!important;padding:0 .15rem!important;font-size:1.75rem;cursor:pointer}
-.thread{padding-left:.5rem;border-left:1px solid #393939;min-width:0}.thread .section{margin:.5rem 0}.status{color:#ff9fa7}.card details summary{cursor:pointer;color:#ff9fa7}
+.thread{padding-left:.5rem;border-left:1px solid #393939;min-width:0}.thread .section{margin:.5rem 0}.status{color:#a78bfa}.card details summary{cursor:pointer;color:#a78bfa}
 @media(max-width:420px){.summary{grid-template-columns:1fr}.card,.form{padding:.8rem}.header{align-items:flex-start}}
 /* Long handles, badges and small viewport replies must not stretch the reader. */
 .person > div {min-width:0;overflow-wrap:anywhere}

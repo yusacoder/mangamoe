@@ -97,7 +97,7 @@
 }
 .crop input {
   min-height: 25px !important;
-  accent-color: #cf203a;
+  accent-color: #7c3aed;
 }
 .devices {
   display: grid;
@@ -124,7 +124,7 @@
 .progress progress {
   width: 100%;
   height: 7px;
-  accent-color: #cf203a;
+  accent-color: #7c3aed;
 }
 .status {
   color: #c5c5cd;
@@ -141,8 +141,8 @@
   flex-wrap: wrap;
 }
 .actions button:first-child {
-  background: #c61938;
-  border-color: #dc2a46;
+  background: #7c3aed;
+  border-color: #7c3aed;
   color: white;
 }
 @media (max-width: 430px) {
@@ -194,7 +194,7 @@
   flex: 1 1 auto;
 }
 .controls button[aria-pressed="true"] {
-  border-color: #dc2a46;
+  border-color: #7c3aed;
   color: #fff;
-  background: #621726;
+  background: #30204b;
 }

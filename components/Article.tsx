@@ -10,7 +10,7 @@ export default function Article({
 }) {
   const d = item.data;
   return (
-    <article>
+    <article className="featureText"><Link href="/haberler">← Haberler</Link><br/>
       <small>{d.category}</small>
       <h1>{d.title}</h1>
       <p>{d.description}</p>

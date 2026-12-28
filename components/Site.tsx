@@ -1,4 +1,5 @@
 "use client";
+import Journal from "./Journal"
 import Loading from "./Loading";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, type ReactNode, type CSSProperties, type ComponentProps } from "react";
 import NextLink from "next/link";
@@ -418,13 +419,13 @@ export default function Site({ initial, page, id, admin, children }: Props) {
         {page && page !== "manga" && page !== "oku" && !id && (
           <h1>{trendPage?"Trend Mangalar":routes[page]}</h1>
         )}
-        {[
+        {page==="haberler"&&!id&&<Journal news={news} people={s.people}/>}
+        {page!=="haberler"&&[
           "mangalar",
           "turler",
           "populer",
           "kutuphanem",
           "gecmis",
-          "haberler",
         ].includes(page) &&
           !id && (
             <>
@@ -481,9 +482,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                     results,
                     page === "gecmis"
                       ? "resume"
-                      : page === "haberler"
-                        ? "news"
-                        : "",
+                      : "",
                   )}
                   {results.length > limit && (
                     <button className="btn" onClick={() => more(limit + 24)}>
@@ -532,7 +531,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
               {chapters.filter(c=>(!volume || c.volume === volume) && fold(c.num+" "+c.title).includes(fold(term))).sort((a,b)=>newest?b.num-a.num:a.num-b.num).map(c=><Link className={"entry "+detailStyles.chapter} key={c.id} href={read(id,c.id)}><BookOpen size={19}/><span><strong>Bölüm {c.num}</strong>{c.title && <small>{c.title}</small>}</span>{s.progress.some(p=>p.chapter===c.id) && <Check aria-label="Okuma kaydı"/>}<ChevronRight /></Link>)}
               {!chapters.filter(c=>(!volume || c.volume === volume) && fold(c.num+" "+c.title).includes(fold(term))).length && <p className="empty">{chapters.length ? "Aramana uygun bölüm bulunamadı." : "Henüz yayımlanmış bölüm yok."}</p>}
             </section>
-            <ReviewsWhenVisible book={item.id} user={me}/>
+            {s.online&&<ReviewsWhenVisible book={item.id} user={me}/>}
             {row("Benzer Mangalar",similar([item]))}
           </div>
         )}

@@ -1,3 +1,5 @@
+import { canonical, same, stages, formats, unpack } from "@/lib/requests";
+import { lookupManga } from "@/lib/manga-lookup";
 import { z } from "zod";
 import { requireExpectedMember } from "@/lib/expected-member";
 import { parseAlgorithm } from "@/lib/algorithm";
@@ -54,7 +56,7 @@ export const POST = post(async (v) => {
     await publicItem(chapter.data.book);
   };
   if (op === "view") {
-    if (await automatedCrawler()) return {ignored:true};
+    if (await automatedCrawler()) return { ignored: true };
     const item = slug.parse(v.id);
     await publicItem(item);
     await d
@@ -127,7 +129,14 @@ export const POST = post(async (v) => {
     const book = slug.parse(v.id);
     await publicItem(book);
     const status = v.status ? z.enum(shelves).parse(v.status) : null;
-    check(await d.rpc("save_algorithm_shelf", {p_member:member,p_actor:digest("reader:"+member),p_book:book,p_status:status}));
+    check(
+      await d.rpc("save_algorithm_shelf", {
+        p_member: member,
+        p_actor: digest("reader:" + member),
+        p_book: book,
+        p_status: status,
+      }),
+    );
     invalidatePublic(publicTags.metrics);
     return;
   }
@@ -175,6 +184,73 @@ export const POST = post(async (v) => {
     await d.from("mal").delete().eq("member", member).throwOnError();
     return;
   }
+  if (op === "alertOne") {
+    const q = d.from("alerts");
+    await (v.erase === true ? q.delete() : q.update({ seen: true }))
+      .eq("member", member)
+      .eq("id", uuid.parse(v.id))
+      .throwOnError();
+    return;
+  }
+  if (op === "suggest") {
+    await limit(member + ":suggest", 5);
+    const input = z
+      .object({
+        title: str.max(180),
+        note: str.max(1500),
+        format: z.enum(formats),
+        mal_id: z
+          .string()
+          .regex(/^\d{1,10}$/)
+          .optional(),
+      })
+      .parse(v.data);
+    const meta = input.mal_id ? await lookupManga(input.mal_id) : undefined;
+    if (input.mal_id && !meta) throw Error("invalid");
+    const data = {
+      ...meta,
+      ...input,
+      title: meta?.title || input.title,
+      schema: "moe1",
+      stage: stages[0],
+    };
+    if (!canonical(data.title)) throw Error("invalid");
+    const published = check(
+      await d
+        .from("items")
+        .select("id,data")
+        .eq("kind", "manga")
+        .lte("publish_at", now),
+    ).find((x) => same(data, x.data));
+    if (published) return { url: "/manga/" + published.id };
+    const previous = check(
+      await d
+        .from("activity")
+        .select("id,body")
+        .eq("kind", "request")
+        .eq("subject", "talepler"),
+    ).find((x) => same(data, unpack(x.body)));
+    if (previous) return { id: unpack(previous.body).merged || previous.id };
+    const h = digest("suggest:" + canonical(data.title));
+    const id = [
+      h.slice(0, 8),
+      h.slice(8, 12),
+      "4" + h.slice(13, 16),
+      "a" + h.slice(17, 20),
+      h.slice(20, 32),
+    ].join("-");
+    const { error } = await d
+      .from("activity")
+      .insert({
+        id,
+        kind: "request",
+        subject: "talepler",
+        member,
+        body: JSON.stringify(data),
+      });
+    if (error && error.code !== "23505") throw error;
+    return { id };
+  }
   if (op === "seen") {
     await d
       .from("alerts")
@@ -204,7 +280,6 @@ export const POST = post(async (v) => {
     const { kind, subject, body, reply, spoiler } = z
       .object({
         kind: z.enum([
-          "request",
           "vote",
           "like",
           "follow",
@@ -220,18 +295,48 @@ export const POST = post(async (v) => {
       })
       .parse(v);
     await limit(member + kind, 12);
-    if (
-      (kind === "application" && subject !== "basvuru") ||
-      (kind === "request" && subject !== "talepler")
-    )
+    if (kind === "application" && subject !== "basvuru")
       throw Error("forbidden");
     if (kind === "comment") {
       // Manga and chapter feedback use the separate moderated API.
-      const news = await d.from("items").select("id").eq("id",slug.parse(subject)).eq("kind","haber").lte("publish_at",now).maybeSingle();
-      if(news.error || !news.data) throw Error("forbidden");
+      const news = await d
+        .from("items")
+        .select("id")
+        .eq("id", slug.parse(subject))
+        .eq("kind", "haber")
+        .lte("publish_at", now)
+        .maybeSingle();
+      if (news.error || !news.data) throw Error("forbidden");
     }
     const notify = new Set<string>();
     if (["vote", "like", "follow", "block"].includes(kind)) {
+      if (kind === "vote") {
+        uuid.parse(subject);
+        const posts = check(
+          await d
+            .from("activity")
+            .select("id,body")
+            .eq("kind", "request")
+            .eq("subject", "talepler"),
+        );
+        const target = posts.find((x) => x.id === subject);
+        if (!target || unpack(target.body).merged) throw Error("forbidden");
+        const aliases = posts
+          .filter((x) => unpack(x.body).merged === subject)
+          .map((x) => x.id);
+        if (aliases.length) {
+          const removed = check(
+            await d
+              .from("activity")
+              .delete()
+              .eq("member", member)
+              .eq("kind", "vote")
+              .in("subject", [subject, ...aliases])
+              .select("id"),
+          );
+          if (removed.length) return;
+        }
+      }
       const existing = await d
         .from("activity")
         .select("id")
@@ -337,6 +442,8 @@ export const POST = post(async (v) => {
     appearance: "gorunum",
     ban: "moderasyon",
     moderate: "moderasyon",
+    mergeRequests: "owner",
+    requestStatus: "owner",
     role: "owner",
     permissions: "owner",
     give: "magaza",
@@ -354,6 +461,90 @@ export const POST = post(async (v) => {
     .from("audit")
     .insert({ actor: member, action: op, resource: id.slice(0, 100) })
     .throwOnError();
+  if (op === "mergeRequests") {
+    const source = uuid.parse(id),
+      target = uuid.parse(v.target);
+    const posts = check(
+      await d
+        .from("activity")
+        .select("id,body")
+        .eq("kind", "request")
+        .eq("subject", "talepler"),
+    );
+    const a = posts.find((x) => x.id === source),
+      b = posts.find((x) => x.id === target);
+    if (
+      !a ||
+      !b ||
+      source === target ||
+      unpack(a.body).merged ||
+      unpack(b.body).merged ||
+      posts.some((x) => unpack(x.body).merged === source)
+    )
+      throw Error("invalid");
+    const data = unpack(a.body);
+    if (
+      data.mal_id &&
+      unpack(b.body).mal_id &&
+      data.mal_id !== unpack(b.body).mal_id
+    )
+      throw Error("invalid");
+    await d
+      .from("activity")
+      .update({
+        body: JSON.stringify({ ...data, schema: "moe1", merged: target }),
+      })
+      .eq("id", source)
+      .eq("kind", "request")
+      .select("id")
+      .single()
+      .throwOnError();
+    return;
+  }
+  if (op === "requestStatus") {
+    const stage = z.enum(stages).parse(v.stage),
+      note = z.string().trim().max(500).parse(v.note);
+    const row = await d
+      .from("activity")
+      .select("body,member")
+      .eq("kind", "request")
+      .eq("id", uuid.parse(id))
+      .single()
+      .throwOnError();
+    const data = unpack(row.data.body);
+    if (
+      stage === stages[4] &&
+      (v.rights !== true ||
+        !check(
+          await d
+            .from("items")
+            .select("data")
+            .eq("kind", "manga")
+            .lte("publish_at", now),
+        ).some((x) => same(data, x.data)))
+    )
+      throw Error("invalid");
+    await d
+      .from("activity")
+      .update({
+        body: JSON.stringify({ ...data, schema: "moe1", stage, admin: note }),
+      })
+      .eq("id", id)
+      .eq("kind", "request")
+      .select("id")
+      .single()
+      .throwOnError();
+    if (data.stage !== stage)
+      await d
+        .from("alerts")
+        .insert({
+          member: row.data.member,
+          body: "Talep · " + data.title + " · " + stage,
+          event: "request:" + id + ":" + now,
+        })
+        .throwOnError();
+    return;
+  }
   if (op === "item" || op === "remove") {
     z.enum(["manga", "haber", "magaza"]).parse(kind);
     slug.parse(id);
@@ -366,7 +557,12 @@ export const POST = post(async (v) => {
       throw Error();
     if (op === "remove") {
       await d.from("items").delete().match({ id, kind }).throwOnError();
-      invalidatePublic(publicTags.catalog, publicTags.metrics, publicTags.chapters, publicTags.chapterBook(id));
+      invalidatePublic(
+        publicTags.catalog,
+        publicTags.metrics,
+        publicTags.chapters,
+        publicTags.chapterBook(id),
+      );
       return;
     }
     const submitted = fields.parse(v.data);
@@ -392,7 +588,10 @@ export const POST = post(async (v) => {
         .from("items")
         .insert({ ...row, id, author: member })
         .throwOnError();
-    invalidatePublic(publicTags.catalog, ...(existing.data ? [] : [publicTags.metrics]));
+    invalidatePublic(
+      publicTags.catalog,
+      ...(existing.data ? [] : [publicTags.metrics]),
+    );
   } else if (op === "chapter") {
     const files = z.array(str).min(1).max(500).parse(v.files);
     const data = fields.parse(v.data);
@@ -419,11 +618,21 @@ export const POST = post(async (v) => {
     invalidatePublic(publicTags.chapters, publicTags.chapterBook(data.book));
     await d.rpc("notify_chapters");
   } else if (op === "removeChapter") {
-    const deleted = check(await d.from("chapters").delete().eq("id", uuid.parse(id)).select("book"));
-    invalidatePublic(publicTags.chapters, ...deleted.map(c => publicTags.chapterBook(c.book)));
+    const deleted = check(
+      await d.from("chapters").delete().eq("id", uuid.parse(id)).select("book"),
+    );
+    invalidatePublic(
+      publicTags.chapters,
+      ...deleted.map((c) => publicTags.chapterBook(c.book)),
+    );
   } else if (op === "settings" || op === "appearance") {
     const data = fields.parse(v.data);
-    if (Object.hasOwn(data,"shellConfig") || Object.hasOwn(data,"supportConfig") || Object.hasOwn(data,"supportEmail")) throw Error("forbidden");
+    if (
+      Object.hasOwn(data, "shellConfig") ||
+      Object.hasOwn(data, "supportConfig") ||
+      Object.hasOwn(data, "supportEmail")
+    )
+      throw Error("forbidden");
     if (
       op === "appearance" &&
       Object.keys(data).some(
@@ -442,7 +651,8 @@ export const POST = post(async (v) => {
     )
       throw Error();
     if (Object.hasOwn(data, "algorithm")) {
-      if (!owner || !parseAlgorithm(data.algorithm)) throw Error("invalid-algorithm");
+      if (!owner || !parseAlgorithm(data.algorithm))
+        throw Error("invalid-algorithm");
       data.algorithm = JSON.stringify(parseAlgorithm(data.algorithm));
     }
     if (Object.hasOwn(data, "heroSlides")) {
@@ -472,9 +682,10 @@ export const POST = post(async (v) => {
       }
       data.heroSlides = JSON.stringify(slides);
     }
-    await d.rpc("patch_site_settings",{p_data:data}).throwOnError();
+    await d.rpc("patch_site_settings", { p_data: data }).throwOnError();
     invalidatePublic(publicTags.settings);
-    if (Object.hasOwn(data,"algorithm")) invalidatePublic(publicTags.algorithm);
+    if (Object.hasOwn(data, "algorithm"))
+      invalidatePublic(publicTags.algorithm);
   } else if (op === "moderate") {
     const q = v.pin
       ? d.from("activity").update({ pinned: v.pin === "yes" })
@@ -490,11 +701,16 @@ export const POST = post(async (v) => {
     if (target.role === "Kurucu" || (!owner && target.role !== "Üye"))
       throw Error("forbidden");
     if (op === "badge") {
-      if (!check(await d.rpc("save_member_badge", {
-        member_id: target.id,
-        expected_role: target.role,
-        new_badge: z.string().max(50).parse(v.badge),
-      }))) throw Error("forbidden");
+      if (
+        !check(
+          await d.rpc("save_member_badge", {
+            member_id: target.id,
+            expected_role: target.role,
+            new_badge: z.string().max(50).parse(v.badge),
+          }),
+        )
+      )
+        throw Error("forbidden");
       return;
     }
     const change =

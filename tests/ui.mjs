@@ -140,11 +140,12 @@ try {
   const rejected=await ctx.request.get(base+"/_next/image?url=%2Fapi%2Fmutate&w=640&q=85");
   assert.equal(rejected.status(),400,"image optimizer must reject arbitrary application routes");
 
+  assert.equal((await ctx.request.get(base+"/yonetim")).status(),404,"guest cannot access admin");
   for (const path of [
     "/robots.txt",
     "/manifest.webmanifest",
     "/sitemap.xml",
-    "/yonetim",
+
     "/profil",
     "/haberler/okuma-rehberi",
     ...links,

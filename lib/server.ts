@@ -1,3 +1,4 @@
+import {groupVotes,unpack} from "./requests";
 import { resolveSources } from "./sources";
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
@@ -263,8 +264,8 @@ export async function algorithmData(cfg: Fields) {
 // Request-local memoization only: the public layout and its page share their
 // authenticated inbox read, never a shared/persistent private-data cache.
 const ownAlerts = cache(async (member: string) =>
-  check(await db().from("alerts").select("id,body,seen").eq("member",member)
-    .order("created_at",{ascending:false}).limit(80)),
+  check(await db().from("alerts").select("id,body,seen,created_at,event").eq("member",member)
+    .order("created_at",{ascending:false}).limit(80)).map(a=>({...a,event:a.event?.startsWith("request:")?a.event:undefined})),
 );
 export async function publicShellState() {
   const [cfg,actor] = await Promise.all([settings(), identity()]);
@@ -299,13 +300,12 @@ export async function loadState(
       ? Promise.resolve([] as State["chapters"])
       : cachedChapters(),
     cachedMetrics(),
-    ["profil", "ekip", "liderler", "talepler"].includes(page) ||
-    (page === "haberler" && !!id)
+    ["profil", "ekip", "liderler", "talepler","haberler"].includes(page)
       ? d
           .from("members")
-          .select("id,username,role,profile,created_at")
+          .select(page==="haberler"&&!id?"id,username,role":"id,username,role,profile,created_at")
           .eq("banned", false)
-          .limit(1000)
+          .limit(1000).overrideTypes<State["people"],{merge:false}>()
       : Promise.resolve({ data: [], error: null }),
   ]);
   const { user, access } = actor,
@@ -340,7 +340,7 @@ export async function loadState(
     chapters: allChapters.filter((c) => itemById.has(c.book)),
     people: check(profiles).map((p) => ({
       ...p,
-      profile: p.id === me
+      profile: !p.profile?{}:p.id === me
         ? p.profile
         : p.profile.private === "Evet"
           ? {}
@@ -469,7 +469,7 @@ export async function loadState(
         post_kind: request ? "request" : "comment",
         post_subject: request ? "talepler" : id,
       })).filter((a: Activity) => postIds.has(a.subject)).map((a: Activity)=>({...a,body:""})) : [];
-      activity = [...visible,...reactions];
+      activity = request?[...visible.filter(p=>!unpack(p.body).merged),...groupVotes<Activity>(visible,reactions)]:[...visible,...reactions];
     }
     s.actions = activity.filter(a => !blocked.has(a.member)).map(a => ({
       ...a,

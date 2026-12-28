@@ -1,4 +1,5 @@
 "use client";
+import Requests from "./Requests"
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -19,6 +20,7 @@ export default function Community({
     react = request ? "vote" : "like";
   const [reply, to] = useState(""),
     router = useRouter();
+  if(request)return <Requests s={s} notify={notify}/>
   const posts = s.actions
     .filter((a) => a.kind === kind && a.subject === subject)
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));

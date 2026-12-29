@@ -1521,37 +1521,51 @@ main.home > .hero {
   opacity: .82;
 }
 .home .card .cover small em { font-style: normal; font-size: 9px; color: #c7c8d0; }
+/* Explicit mirrored animations: do not reuse a keyframe whose direction depends
+   on an inherited custom property (especially during a rapid reversal). */
 @media (prefers-reduced-motion: no-preference) {
-  .moe-featured-hero[data-motion="right"] {
-    --hero-in: -100%;
-    --hero-out: 100%;
-    --hero-label: -14px;
+  .moe-featured-hero[data-motion="right"] .moe-hero-picture[data-layer="current"] {
+    animation: moe-hero-in-right .48s cubic-bezier(.22,.7,.28,1) both;
   }
-  .moe-featured-hero[data-motion="left"] {
-    --hero-in: 100%;
-    --hero-out: -100%;
-    --hero-label: 14px;
+  .moe-featured-hero[data-motion="right"] .moe-hero-picture[data-layer="leaving"] {
+    animation: moe-hero-out-right .48s cubic-bezier(.22,.7,.28,1) both;
   }
-  .moe-featured-hero[data-motion] .moe-hero-picture[data-layer="current"] {
-    animation: moe-hero-in .48s cubic-bezier(.22,.7,.28,1) both;
+  .home .moe-featured-hero[data-motion="right"] .copy {
+    animation: moe-hero-label-right .36s ease-out both;
   }
-  .moe-featured-hero[data-motion] .moe-hero-picture[data-layer="leaving"] {
-    animation: moe-hero-out .48s cubic-bezier(.22,.7,.28,1) both;
+  .moe-featured-hero[data-motion="left"] .moe-hero-picture[data-layer="current"] {
+    animation: moe-hero-in-left .48s cubic-bezier(.22,.7,.28,1) both;
   }
-  .home .moe-featured-hero[data-motion] .copy {
-    animation: moe-hero-label .36s ease-out both;
+  .moe-featured-hero[data-motion="left"] .moe-hero-picture[data-layer="leaving"] {
+    animation: moe-hero-out-left .48s cubic-bezier(.22,.7,.28,1) both;
+  }
+  .home .moe-featured-hero[data-motion="left"] .copy {
+    animation: moe-hero-label-left .36s ease-out both;
   }
 }
-@keyframes moe-hero-in {
-  from { transform: translate3d(var(--hero-in),0,0); }
+@keyframes moe-hero-in-right {
+  from { transform: translate3d(-100%,0,0); }
   to { transform: translate3d(0,0,0); }
 }
-@keyframes moe-hero-out {
+@keyframes moe-hero-out-right {
   from { transform: translate3d(0,0,0); }
-  to { transform: translate3d(var(--hero-out),0,0); }
+  to { transform: translate3d(100%,0,0); }
 }
-@keyframes moe-hero-label {
-  from { opacity: 0; transform: translateX(var(--hero-label)); }
+@keyframes moe-hero-in-left {
+  from { transform: translate3d(100%,0,0); }
+  to { transform: translate3d(0,0,0); }
+}
+@keyframes moe-hero-out-left {
+  from { transform: translate3d(0,0,0); }
+  to { transform: translate3d(-100%,0,0); }
+}
+@keyframes moe-hero-label-right {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes moe-hero-label-left {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 @media (max-width: 940px) {
   main.home > .hero { height: 480px; }

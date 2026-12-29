@@ -30,7 +30,20 @@ export async function validate(buf: Buffer) {
   };
 }
 export async function remote(src: string) {
-  const u = new URL(approvedUrl(src));
+  return download(new URL(approvedUrl(src)), true);
+}
+export async function download(u: URL, image: boolean) {
+  if (
+    u.protocol !== "https:" ||
+    u.port ||
+    u.username ||
+    u.password ||
+    !u.hostname.includes(".") ||
+    ipaddr.isValid(u.hostname) ||
+    u.hostname.endsWith(".local") ||
+    u.hostname.endsWith(".localhost")
+  )
+    throw Error("host");
   const [address] = await resolve4(u.hostname);
   if (!address || ipaddr.parse(address).range() !== "unicast")
     throw Error("ip");
@@ -46,17 +59,24 @@ export async function remote(src: string) {
       (res) => {
         if (
           res.statusCode !== 200 ||
-          !res.headers["content-type"]?.startsWith("image/")
+          !(
+            image
+              ? /^image\/(jpeg|png|webp|avif)(;|$)/i
+              : /^(?:application\/(?:json|xml|rss\+xml|atom\+xml)|text\/(?:xml|html|plain))(;|$)/i
+          ).test(res.headers["content-type"] || "")
         ) {
           res.destroy();
-          reject(Error());
+          reject(
+            Error(res.statusCode === 200 ? "mime" : "http-" + res.statusCode),
+          );
           return;
         }
         const pieces: Buffer[] = [];
         let total = 0;
         res.on("data", (x: Buffer) => {
           total += x.length;
-          if (total > maxBytes) res.destroy(Error("size"));
+          if (total > (image ? maxBytes : 8 * 1024 ** 2))
+            res.destroy(Error("size"));
           else pieces.push(x);
         });
         res.on("end", () => resolve(Buffer.concat(pieces))).on("error", reject);

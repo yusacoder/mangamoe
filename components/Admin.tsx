@@ -61,6 +61,7 @@ import { send } from "@/lib/client";
 const Uploader = dynamic(() => import("./Uploader"));
 const AlgorithmManagement = dynamic(() => import("./AlgorithmManagement"));
 const SupportManagement = dynamic(() => import("./SupportManagement"));
+const ContentEngine=dynamic(()=>import("./ContentEngine"));
 const ShellManagement = dynamic(() => import("./ShellManagement"));
 const groups: Fields = {
   overview: "Genel bakış",
@@ -76,6 +77,7 @@ const groups: Fields = {
   owner: "Kullanıcılar ve roller",
   settings: "Site ayarları",
   algorithm: "İçerik Algoritması ve İstatistikler",
+  engine: "İçerik Merkezi",
   shell: "Navbar ve Footer Yönetimi",
   support: "Destek Merkezi Yönetimi",
 };
@@ -437,7 +439,7 @@ export default function Admin({
             ["TOPLULUK", ["moderasyon", "basvuru", "magaza", "bildirim"]],
             [
               "SİSTEM",
-              ["owner", "kayit", "settings", "shell", "algorithm", "support"],
+              ["owner", "kayit", "settings", "shell", "engine", "algorithm", "support"],
             ],
           ].map(([category, keys]) => (
             <div className="moe-admin-navgroup" key={category as string}>
@@ -447,7 +449,7 @@ export default function Admin({
                   (k) =>
                     (k === "overview" ||
                       s.access.includes(
-                        ["settings", "algorithm", "support", "shell"].includes(
+                        ["settings", "algorithm", "support", "shell", "engine"].includes(
                           k,
                         )
                           ? "owner"
@@ -476,6 +478,7 @@ export default function Admin({
                       kayit: Shield,
                       settings: Settings,
                       algorithm: ChartNoAxesCombined,
+                      engine: Layers,
                       shell: PanelTop,
                       support: LifeBuoy,
                     }[k] || Settings;
@@ -577,6 +580,7 @@ export default function Admin({
             </div>
           </>
         )}
+        {tab === "engine" && s.access.includes("owner") && <ContentEngine books={all.filter(x=>x.kind==="manga")} />}
         {tab === "shell" && s.access.includes("owner") && <ShellManagement />}
         {tab === "algorithm" && s.access.includes("owner") && (
           <AlgorithmManagement items={all} />
@@ -828,6 +832,7 @@ export default function Admin({
                         />
                       </label>
                       {input("title", "Türkçe başlık")}
+                      {tab==="manga"&&<label><input type="checkbox" checked={d.autoResearch!=="no"} onChange={e=>set({...d,autoResearch:e.target.checked?"yes":"no"})}/> Bölümleri otomatik araştır ve getir</label>}
                       {input("cover", "Kapak URL")}
                       {input("description", "Türkçe açıklama")}
                     </>

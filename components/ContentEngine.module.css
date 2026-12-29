@@ -1,0 +1,75 @@
+.center {
+  min-width: 0;
+  color: #f4f4f5;
+  background: #0f0d14;
+  padding: clamp(10px, 2vw, 24px);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.center nav,
+.row,
+.center form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 15px 0;
+  border-bottom: 1px solid #ffffff12;
+}
+.row > div {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.center small,
+.center strong {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.7;
+}
+.center small {
+  color: #a1a1aa;
+}
+.center button {
+  background: #131019;
+  color: #c4b5fd;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid #ffffff12;
+  border-radius: 9px;
+}
+.center button[aria-pressed="true"],
+.center > .row:first-child button {
+  background: #7c3aed;
+  color: white;
+}
+.center button:disabled {
+  opacity: 0.5;
+}
+.center button:hover {
+  border-color: #a78bfa;
+}
+.center summary,
+.center a {
+  cursor: pointer;
+  color: #a78bfa;
+  margin-top: 12px;
+}
+.center input:not([type="checkbox"]) {
+  min-width: 0;
+  width: 100%;
+  padding: 10px;
+}
+@media (max-width: 600px) {
+  .center button {
+    flex: auto;
+  }
+  .row > div {
+    flex-basis: 100%;
+  }
+  .center nav button {
+    font-size: 12px;
+    padding: 0 7px;
+  }
+}

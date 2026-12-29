@@ -265,7 +265,7 @@ export async function algorithmData(cfg: Fields) {
 // authenticated inbox read, never a shared/persistent private-data cache.
 const ownAlerts = cache(async (member: string) =>
   check(await db().from("alerts").select("id,body,seen,created_at,event").eq("member",member)
-    .order("created_at",{ascending:false}).limit(80)).map(a=>({...a,event:a.event?.startsWith("request:")?a.event:undefined})),
+    .order("created_at",{ascending:false}).limit(80)).map(a=>({...a,event:(a.event?.startsWith("request:")||/^chapter:[a-f0-9-]{36}:[a-z0-9-]+$/.test(a.event))?a.event:undefined})),
 );
 export async function publicShellState() {
   const [cfg,actor] = await Promise.all([settings(), identity()]);
@@ -514,6 +514,8 @@ export async function loadState(
 export async function panels(
   book: string,
   cid: string,
+  translation = "",
+  teams: string[] = [],
 ): Promise<Panel[] | null> {
   if (!active) return offlinePanels(env, book, cid);
   const [{ user, owner }, cfg] = await Promise.all([
@@ -553,7 +555,7 @@ export async function panels(
       .order("position"),
   );
   const { pageStorage } = await import("./storage");
-  const entries = files.map((f) => ({
+  let entries = files.map((f) => ({
     path: f.path,
     ...(f.media as unknown as {
       width: number;
@@ -561,6 +563,20 @@ export async function panels(
       source_url: string | null;
     }),
   }));
+  // Only expose alternative translations while an engine edition is still the default.
+  const versions = await d.from("moe_versions").select("paths,moe_sources(name)").eq("chapter",cid).order("source");
+  const editions=(versions.data||[]).map(v=>({name:(v.moe_sources as unknown as {name:string}).name, paths:v.paths as string[]}));
+  const main=editions.find(v=>v.paths.length===files.length && v.paths.every((p,i)=>p===files[i].path));
+  if(main){
+    teams.push(main.name,...editions.filter(v=>v!==main).map(v=>v.name));
+    const choice=editions.find(v=>v.name===translation);
+    if(choice && choice!==main){
+      const list=check(await d.from("media").select("path,width,height,source_url").in("path",choice.paths));
+      const byPath=new Map(list.map(m=>[m.path,m]));
+      entries=choice.paths.map(p=>byPath.get(p)!);
+      if(entries.some(e=>!e))return null;
+    }
+  }
   const sources = await resolveSources(entries, (paths) =>
     pageStorage.sign(paths, 3600),
   );

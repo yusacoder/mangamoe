@@ -131,7 +131,7 @@ export default function Inbox({
                     ? "#" + a.event.split(":")[1]
                     : "")
                 : c === "Bölümler"
-                  ? "/yeni-bolumler"
+                  ? a.event?.match(/^chapter:[a-f0-9-]{36}:[a-z0-9-]+$/) ? "/oku/"+a.event.split(":")[2]+"/"+a.event.split(":")[1] : "/yeni-bolumler"
                   : c === "Hesap"
                     ? "/profil"
                     : "";

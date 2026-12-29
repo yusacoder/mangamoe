@@ -30,11 +30,13 @@ const ChapterComments=dynamic(()=>import("./CommunityFeedback").then(m=>m.Chapte
 import styles from "./Reader.module.css";
 const modes = ["Dikey", "Tek sayfa", "Çift sayfa", "Webtoon"];
 export default function Reader({
+  teams=[],team="",
   state: s,
   book,
   cid,
   pages,
 }: {
+  teams?:string[];team?:string;
   state: State;
   book: Item;
   cid: string;
@@ -451,6 +453,9 @@ export default function Reader({
                 </option>
               ))}
             </select>
+            {!!teams.length&&<select aria-label="Çeviri ekibi" value={teams.includes(team)?team:teams[0]} onChange={e=>{persist(true);router.push(read(book.id,cid)+"?ekip="+encodeURIComponent(e.target.value))}}>
+              {teams.map(name=><option key={name} value={name}>{name}</option>)}
+            </select>}
             <button
               aria-label="Yer imi"
               aria-pressed={marked.includes(page)}

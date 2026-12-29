@@ -1,1 +1,1 @@
-{"framework":"nextjs","regions":["dub1"]}
+{"framework":"nextjs","regions":["dub1"],"crons":[{"path":"/api/engine/tick","schedule":"0 2 * * *"}]}

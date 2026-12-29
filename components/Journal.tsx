@@ -1,13 +1,64 @@
 import { useState } from "react";
 import Link from "next/link";
-import { art, fold, type Item, type Person } from "@/lib/model";
-export default function Journal({
-  news,
-  people,
+import { art, fold, type Item } from "@/lib/model";
+import { artImage } from "@/lib/responsive-art";
+
+function summary(value: string) {
+  if (/^\s*(?:\{\s*"|\[\s*\{)/.test(value)) return "";
+  return value
+    .replace(/<[^>]*>/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, "")
+    .replace(/^\s*(?:#+|>|[-+*]|\d+\.)\s+/gm, "")
+    .replace(/[*_`~]+/g, "")
+    .replace(/&nbsp;|\s+/g, " ")
+    .trim();
+}
+const dateFormat = new Intl.DateTimeFormat("tr-TR", {
+  dateStyle: "long",
+  timeZone: "Europe/Istanbul",
+});
+export function NewsCard({
+  item,
+  priority = false,
 }: {
-  news: Item[];
-  people: Person[];
+  item: Item;
+  priority?: boolean;
 }) {
+  const d = item.data;
+  const [failed, setFailed] = useState("");
+  const src = d.cover && failed !== d.cover ? art(d.cover) : "";
+  const date = item.publish_at || item.created_at;
+  return (
+    <Link prefetch={false} className="newsCard" href={"/haberler/" + item.id}>
+      <div className="newsImage">
+        {src && (
+          <img
+            {...artImage(src, "", "(max-width:599px) 95vw, 360px", 720, 405)}
+            alt=""
+            decoding="async"
+            loading={priority ? "eager" : "lazy"}
+            onError={() => setFailed(d.cover)}
+          />
+        )}
+      </div>
+      <div className="newsInfo">
+        <small>{d.category}</small>
+        <h3>{d.title}</h3>
+        <p>{summary(d.description || d.body || "")}</p>
+        <div className="newsMeta">
+          <time dateTime={date}>
+            {date && Number.isFinite(Date.parse(date))
+              ? dateFormat.format(new Date(date))
+              : ""}
+          </time>
+          <strong>Devamını oku ›</strong>
+        </div>
+      </div>
+    </Link>
+  );
+}
+export default function Journal({ news }: { news: Item[] }) {
   const [category, choose] = useState(""),
     [q, search] = useState("");
   const list = news
@@ -24,37 +75,6 @@ export default function Journal({
     .filter((x) => Number(x.views) > 0)
     .sort((a, b) => Number(b.views) - Number(a.views))
     .slice(0, 5);
-  function story(x: Item) {
-    const d = x.data,
-      author = people.find((p) => p.id === x.author);
-    return (
-      <Link
-        key={x.id}
-        className={x === lead ? "leadStory" : "story"}
-        href={"/haberler/" + x.id}
-      >
-        <img
-          src={art(d.cover)}
-          alt=""
-          loading={x === lead ? "eager" : "lazy"}
-        />
-        <div>
-          <small>{d.category}</small>
-          <h2>{d.title}</h2>
-          <p>{d.description || d.body?.slice(0, 135)}</p>
-          <span>
-            {author && "@" + author.username + " · "}
-            {x.publish_at &&
-              new Date(x.publish_at).toLocaleDateString("tr-TR", {
-                dateStyle: "long",
-                timeZone: "Europe/Istanbul",
-              })}{" "}
-            · {Math.ceil((d.body || "").split(/\s+/).length / 200)} dk
-          </span>
-        </div>
-      </Link>
-    );
-  }
   return (
     <section className="journal">
       <div className="row">
@@ -76,14 +96,17 @@ export default function Journal({
           </button>
         ))}
       </div>
-      {lead ? story(lead) : <p>Gösterilecek haber yok.</p>}
-      {list.length > 1 && (
-        <>
-          <h2>Son yayınlananlar</h2>
-          <div className="storyGrid">
-            {list.filter((x) => x !== lead).map(story)}
-          </div>
-        </>
+      {lead ? (
+        <div className="newsGrid">
+          <NewsCard item={lead} key={lead.id} priority />
+          {list
+            .filter((x) => x !== lead)
+            .map((x) => (
+              <NewsCard key={x.id} item={x} />
+            ))}
+        </div>
+      ) : (
+        <p>Gösterilecek haber yok.</p>
       )}
       {popular.length > 1 && (
         <>

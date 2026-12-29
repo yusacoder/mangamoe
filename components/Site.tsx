@@ -1,5 +1,5 @@
 "use client";
-import Journal from "./Journal"
+import Journal, {NewsCard} from "./Journal"
 import Loading from "./Loading";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, type ReactNode, type CSSProperties, type ComponentProps } from "react";
 import NextLink from "next/link";
@@ -73,7 +73,7 @@ function CatalogLink({children,href,intent,...props}:ComponentProps<typeof NextL
 
 /** Native observers prevent the browser's large lazy-loading threshold from
  * downloading an entire horizontally scrolling catalog before it is seen. */
-function DeferredCover({src,priority=false,news=false}:{src:string;priority?:boolean;news?:boolean}){
+function DeferredCover({src,priority=false}:{src:string;priority?:boolean}){
   const [visible,setVisible]=useState(priority);
   const host=useRef<HTMLSpanElement>(null);
   useEffect(()=>{
@@ -83,7 +83,7 @@ function DeferredCover({src,priority=false,news=false}:{src:string;priority?:boo
     observer.observe(host.current);
     return()=>observer.disconnect();
   },[visible]);
-  const props=artImage(src,"",news?"(max-width:680px) 84vw, (max-width:940px) 46vw, 30vw":coverSizes,news?640:400,news?360:600);
+  const props=artImage(src,"",coverSizes,400,600);
   return <span ref={host} className="moe-cover-loader">
     {visible&&<img {...props} alt="" loading="eager" fetchPriority={priority?"auto":"low"} decoding="async"/>}
     <noscript><img {...props} loading="lazy" alt=""/></noscript>
@@ -216,8 +216,9 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   );
   function cards(data: Item[], mode = "", max = limit) {
     return data.length ? (
-      <div className={"grid " + mode}>
+      <div className={mode==="news"?"newsGrid":"grid " + mode}>
         {data.slice(0, max).map((x, i) => {
+          if(mode==="news") return <NewsCard key={x.id} item={x}/>;
           const c = mode === "latest"
             ? [...part(x)].sort((a,b)=>(b.created_at || "").localeCompare(a.created_at || "") || b.num-a.num)[0]
             : part(x).at(-1),
@@ -226,9 +227,9 @@ export default function Site({ initial, page, id, admin, children }: Props) {
             <div className="card" key={x.id + i}>
               <CatalogLink intent={mode !== "resume" && mode !== "latest"} href={mode === "resume" ? start(x) : mode === "latest" && c ? read(x.id,c.id) : link(x)}>
                 <div className="cover">
-                  <DeferredCover src={art(x.data.cover)} priority={!!page && i<2} news={mode==="news"}/>
+                  <DeferredCover src={art(x.data.cover)} priority={!!page && i<2}/>
                   {mode === "latest" && c && <b>Bölüm {c.num}</b>}
-                  {!page && mode !== "latest" && mode !== "news" && c && (
+                  {!page && mode !== "latest" && c && (
                     <b>Bölüm {c.num}</b>
                   )}
                   {(x.stars || x.data.score) && (
@@ -420,7 +421,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
         {page && page !== "manga" && page !== "oku" && !id && (
           <h1>{trendPage?"Trend Mangalar":routes[page]}</h1>
         )}
-        {page==="haberler"&&!id&&<Journal news={news} people={s.people}/>}
+        {page==="haberler"&&!id&&<Journal news={news}/>}
         {page!=="haberler"&&[
           "mangalar",
           "turler",
@@ -662,7 +663,7 @@ function MangaRail({
   }, [count]);
   function shift(direction: number) {
     const box = viewport.current;
-    const card = box?.querySelector<HTMLElement>(".card");
+    const card = box?.querySelector<HTMLElement>(".card, .newsCard");
     if (!box || !card) return;
     const gap = Number.parseFloat(getComputedStyle(card.parentElement!).columnGap) || 0;
     const step = card.offsetWidth + gap;
@@ -713,7 +714,7 @@ function legacyHero(item: Item): PublicHeroSlide {
       mobile: validHeroImage(d.cover || "") ? d.cover || "" : "",
       desktopX:focal(d.desktopX),desktopY:focal(d.desktopY),
       mobileX:focal(d.mobileX),mobileY:focal(d.mobileY),
-      duration: 9.5, enabled:true, order:0,
+      duration: 7, enabled:true, order:0,
     },
     desktopZoom:zoom(d.desktopZoom), mobileZoom:zoom(d.mobileZoom),
   };
@@ -745,8 +746,6 @@ function Hero({
   resume: (x: Item) => boolean;
 }) {
   const [index, go] = useState(0),
-    [hover, setHover] = useState(false),
-    [focused, setFocused] = useState(false),
     [manualPause, setManualPause] = useState(false),
     [visible, setVisible] = useState(true),
     [reduced, setReduced] = useState(false),
@@ -755,13 +754,15 @@ function Hero({
     [motion, setMotion] = useState<{from:number; direction: HeroMove["direction"]} | null>(null),
     currentImage = useRef<HTMLImageElement>(null),
     pending = useRef<HTMLImageElement>(null),
-    touch = useRef({ x: 0, y: 0 });
+    touch = useRef<{x:number;y:number}|null>(null),
+    blockClick = useRef(false),
+    timer = useRef<number | undefined>(undefined);
   const count = slides.length, i = index % count,
     {slide,item:x} = slides[i], d = x?.data || {},
     title = slide.title || d.title || "Manga Moe",
     description = slide.description || d.description || d.synopsis || "",
     n = x ? part(x).length : 0,
-    paused = hover || focused || manualPause || !visible || reduced,
+    paused = manualPause || !visible,
     next = (i + 1) % count;
   const first = heroArt(slides[0]);
 
@@ -782,20 +783,21 @@ function Hero({
   }, []);
 
   useEffect(() => {
-    if (paused || !loaded || count < 2 || request) return;
-    const timer = setTimeout(() => {
+    if (paused || !loaded || count < 2 || request || motion) return;
+    timer.current = window.setTimeout(() => {
+      if (document.hidden) return;
       setRequest({to:next, direction:"right", automatic:true});
-    }, slide.duration * 1000);
-    return () => clearTimeout(timer);
-  }, [paused,loaded,count,request,next,slide.duration]);
+    }, 7000);
+    return () => clearTimeout(timer.current);
+  }, [paused,loaded,count,request,next,motion]);
 
   // Keep the same keyed picture mounted from warm-up through display and exit.
   // The browser selects only the correct mobile/desktop source.
-  const warm = loaded && visible && !manualPause && !reduced && !motion;
+  const warm = loaded && visible;
   const target = request ? request.to % count : warm ? next : i;
   const targetArt = heroArt(slides[target]);
   useEffect(() => {
-    if (!request) return;
+    if (!request || motion) return;
     const image = pending.current;
     if (!image || target === i || (request.automatic && paused)) {
       setRequest(null);
@@ -803,7 +805,7 @@ function Hero({
     }
     let cancelled = false;
     const finish = () => {
-      if (cancelled) return;
+      if (cancelled || (request.automatic && document.hidden)) return;
       cancelled = true;
       if (image.complete && image.naturalWidth) {
         setMotion(reduced ? null : {from:i,direction:request.direction});
@@ -828,7 +830,7 @@ function Hero({
       image.removeEventListener("load",decode);
       image.removeEventListener("error",finish);
     };
-  }, [request,i,target,targetArt.desktop.src,targetArt.mobile.src,paused,count,reduced]);
+  }, [request,motion,i,target,targetArt.desktop.src,targetArt.mobile.src,paused,count,reduced]);
 
   useEffect(() => {
     if (!motion) return;
@@ -838,29 +840,45 @@ function Hero({
 
   function select(to: number, direction: HeroMove["direction"]) {
     if (to === i) { setRequest(null); return; }
-    setMotion(null);
+    clearTimeout(timer.current);
     setRequest({to, direction, automatic:false});
   }
   const step = (by: number) => select((i + count + by) % count, by > 0 ? "right" : "left");
   const layers = [i];
   if (motion && slides[motion.from] && motion.from !== i) layers.push(motion.from);
   if (target !== i && !layers.includes(target)) layers.push(target);
+  if (warm) for (const j of [next, (i + count - 1) % count]) {
+    if (!layers.includes(j)) layers.push(j);
+  }
 
   return (
     <section
       className="hero moe-featured-hero"
       data-motion={motion?.direction}
       aria-label="Öne çıkan mangalar"
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onFocus={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(true); }}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
-      onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+      onTouchStart={(e) => {
+        blockClick.current = false;
+        const t = e.touches[0];
+        touch.current = e.touches.length === 1 ? {x:t.clientX,y:t.clientY} : null;
+      }}
+      onTouchCancel={() => {touch.current = null;}}
+      onClickCapture={(e) => {
+        if (blockClick.current && e.detail) {
+          e.preventDefault();
+          e.stopPropagation();
+          blockClick.current = false;
+        }
+      }}
       onTouchEnd={(e) => {
-        const dx = e.changedTouches[0].clientX - touch.current.x;
-        const dy = e.changedTouches[0].clientY - touch.current.y;
-        if (count > 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy))
-          select((i + count + (dx > 0 ? -1 : 1)) % count, dx > 0 ? "right" : "left");
+        const origin = touch.current;
+        touch.current = null;
+        if (!origin || e.touches.length || e.changedTouches.length !== 1) return;
+        const dx = e.changedTouches[0].clientX - origin.x;
+        const dy = e.changedTouches[0].clientY - origin.y;
+        if (count > 1 && Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy)) {
+          blockClick.current = true;
+          step(dx > 0 ? 1 : -1);
+        }
       }}
     >
       <link rel="preload" as="image" media="(max-width: 680px)" href={first.mobile.src}
@@ -879,8 +897,8 @@ function Hero({
         return (
           <picture className="moe-hero-picture" key={s.id} data-layer={layer} style={imageStyle}>
             <source media="(max-width: 680px)" srcSet={mobile.srcSet || mobile.src} sizes="100vw" />
-            <img {...desktop} ref={layer === "pending" ? pending : layer === "current" ? currentImage : undefined}
-              alt="" loading="eager" fetchPriority={layer === "pending" && !request ? "low" : "high"}
+            <img {...desktop} ref={layer === "pending" && j === target ? pending : layer === "current" ? currentImage : undefined}
+              alt="" loading="eager" fetchPriority={layer === "pending" && (!request || j !== target) ? "low" : "high"}
               decoding="async" onLoad={j === i ? () => setLoaded(true) : undefined}
               onError={j === i ? () => setLoaded(true) : undefined} />
           </picture>
@@ -915,7 +933,11 @@ function Hero({
                 className={i===j?"now":""} aria-current={i===j?"true":undefined} onClick={()=>select(j, j > i ? "right" : "left")} />
             ))}
           </div>
-          <button className="moe-slider-pause" aria-label={manualPause ? "Otomatik geçişi başlat" : "Otomatik geçişi duraklat"} onClick={()=>setManualPause(old=>!old)}>
+          <button className="moe-slider-pause" aria-label={manualPause ? "Otomatik geçişi başlat" : "Otomatik geçişi duraklat"} onClick={()=>{
+            clearTimeout(timer.current);
+            setRequest(old => old?.automatic ? null : old);
+            setManualPause(old=>!old);
+          }}>
             {manualPause?<Play size={17}/>:<Pause size={17}/>}
           </button>
           <button aria-label="Sonraki manga" onClick={()=>step(1)}><ChevronRight/></button>

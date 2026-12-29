@@ -28,7 +28,7 @@ export default function HeroEditor({
 }) {
   const [slides, setSlides] = useState<HeroSlide[]>(
     () =>
-      parseHeroSlides(value) ??
+      parseHeroSlides(value)?.map(s => ({...s, duration: 7})) ??
       books
         .filter((b) => b.data.featured === "Evet")
         .sort((a, b) => Number(a.data.order || 0) - Number(b.data.order || 0))
@@ -223,10 +223,7 @@ export default function HeroEditor({
               Gösterim süresi (sn)
               <input
                 type="number"
-                min={3}
-                max={30}
-                value={slide.duration}
-                onChange={(e) => edit({ duration: Number(e.target.value) })}
+                value={7} readOnly
               />
             </label>
           </div>

@@ -1,7 +1,7 @@
 "use client";
 import Journal, {NewsCard} from "./Journal"
 import Loading from "./Loading";
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, type ReactNode, type CSSProperties, type ComponentProps } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type ReactNode, type CSSProperties, type ComponentProps } from "react";
 import NextLink from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -730,7 +730,7 @@ function heroArt({slide, item}: PublicHeroSlide) {
   };
 }
 
-type HeroMove = { to: number; direction: "right" | "left"; automatic: boolean };
+type HeroMove = { to: number; direction: "next" | "previous"; automatic: boolean };
 
 function Hero({
   slides,
@@ -782,21 +782,32 @@ function Hero({
     };
   }, []);
 
-  useEffect(() => {
-    if (paused || !loaded || count < 2 || request || motion) return;
+  const navigate = useCallback((direction: HeroMove["direction"], automatic = false, destination?: number) => {
+    const to = destination ?? (i + count + (direction === "next" ? 1 : -1)) % count;
+    if (to === i) {
+      setRequest(null);
+      return;
+    }
+    clearTimeout(timer.current);
+    setRequest({to, direction, automatic});
+  }, [i, count]);
+
+  // Start the next interval when the new slide becomes current, including its entry animation.
+  useLayoutEffect(() => {
+    if (paused || !loaded || count < 2 || request) return;
     timer.current = window.setTimeout(() => {
       if (document.hidden) return;
-      setRequest({to:next, direction:"right", automatic:true});
+      navigate("next", true);
     }, 7000);
     return () => clearTimeout(timer.current);
-  }, [paused,loaded,count,request,next,motion]);
+  }, [paused,loaded,count,request,navigate]);
 
   // Keep the same keyed picture mounted from warm-up through display and exit.
   // The browser selects only the correct mobile/desktop source.
   const warm = loaded && visible;
   const target = request ? request.to % count : warm ? next : i;
   const targetArt = heroArt(slides[target]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!request || motion) return;
     const image = pending.current;
     if (!image || target === i || (request.automatic && paused)) {
@@ -813,8 +824,8 @@ function Hero({
         setRequest(null);
       } else {
         // Don't replace the current art with a broken frame.
-        const after = (target + 1) % count;
-        setRequest(request.automatic && after !== i ? {...request,to:after} : null);
+        const after = (target + count + (request.direction === "next" ? 1 : -1)) % count;
+        setRequest(after !== i ? {...request,to:after} : null);
       }
     };
     const decode = () => image.decode ? image.decode().then(finish, finish) : finish();
@@ -834,16 +845,10 @@ function Hero({
 
   useEffect(() => {
     if (!motion) return;
-    const cleanup = setTimeout(() => setMotion(null), 540);
+    const cleanup = setTimeout(() => setMotion(null), 800);
     return () => clearTimeout(cleanup);
   }, [motion]);
 
-  function select(to: number, direction: HeroMove["direction"]) {
-    if (to === i) { setRequest(null); return; }
-    clearTimeout(timer.current);
-    setRequest({to, direction, automatic:false});
-  }
-  const step = (by: number) => select((i + count + by) % count, by > 0 ? "right" : "left");
   const layers = [i];
   if (motion && slides[motion.from] && motion.from !== i) layers.push(motion.from);
   if (target !== i && !layers.includes(target)) layers.push(target);
@@ -856,6 +861,7 @@ function Hero({
       className="hero moe-featured-hero"
       data-motion={motion?.direction}
       aria-label="Öne çıkan mangalar"
+      onPointerDown={() => { blockClick.current = false; }}
       onTouchStart={(e) => {
         blockClick.current = false;
         const t = e.touches[0];
@@ -877,7 +883,7 @@ function Hero({
         const dy = e.changedTouches[0].clientY - origin.y;
         if (count > 1 && Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy)) {
           blockClick.current = true;
-          step(dx > 0 ? 1 : -1);
+          navigate(dx < 0 ? "next" : "previous");
         }
       }}
     >
@@ -895,7 +901,10 @@ function Hero({
           "--hero-mobile-zoom": entry.mobileZoom ?? 1,
         } as CSSProperties;
         return (
-          <picture className="moe-hero-picture" key={s.id} data-layer={layer} style={imageStyle}>
+          <picture className="moe-hero-picture" key={s.id} data-layer={layer} style={imageStyle}
+            onAnimationEnd={layer === "current" ? (event) => {
+              if (event.target === event.currentTarget) setMotion(null);
+            } : undefined}>
             <source media="(max-width: 680px)" srcSet={mobile.srcSet || mobile.src} sizes="100vw" />
             <img {...desktop} ref={layer === "pending" && j === target ? pending : layer === "current" ? currentImage : undefined}
               alt="" loading="eager" fetchPriority={layer === "pending" && (!request || j !== target) ? "low" : "high"}
@@ -926,11 +935,11 @@ function Hero({
       </div>
       {slides.length > 1 && (
         <div className="slider">
-          <button aria-label="Önceki manga" onClick={() => step(-1)}><ChevronLeft /></button>
+          <button aria-label="Önceki manga" onClick={() => navigate("previous")}><ChevronLeft /></button>
           <div aria-label="Slayt seçimi">
             {slides.map(({slide:v,item},j)=>(
               <button key={v.id} aria-label={v.title || item?.data.title || "Slayt "+(j+1)}
-                className={i===j?"now":""} aria-current={i===j?"true":undefined} onClick={()=>select(j, j > i ? "right" : "left")} />
+                className={i===j?"now":""} aria-current={i===j?"true":undefined} onClick={()=>navigate((j - i + count) % count <= count / 2 ? "next" : "previous", false, j)} />
             ))}
           </div>
           <button className="moe-slider-pause" aria-label={manualPause ? "Otomatik geçişi başlat" : "Otomatik geçişi duraklat"} onClick={()=>{
@@ -940,7 +949,7 @@ function Hero({
           }}>
             {manualPause?<Play size={17}/>:<Pause size={17}/>}
           </button>
-          <button aria-label="Sonraki manga" onClick={()=>step(1)}><ChevronRight/></button>
+          <button aria-label="Sonraki manga" onClick={()=>navigate("next")}><ChevronRight/></button>
         </div>
       )}
     </section>

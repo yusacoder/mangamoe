@@ -973,9 +973,6 @@ figcaption {
     left: 50%;
     transform: translateX(-50%);
   }
-  .slider > button {
-    display: none;
-  }
   .home > section {
     margin-top: 29px;
   }
@@ -998,8 +995,6 @@ figcaption {
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 21px 13px;
-  }
-  .grid {
     margin-top: 16px;
   }
   .home .grid {
@@ -1486,7 +1481,7 @@ main.home > .hero {
   margin: 17px 0 24px;
 }
 .home .moe-featured-hero .slider { bottom: 24px; gap: 10px; }
-.home .moe-featured-hero .slider > button { width: 38px; height: 38px; }
+.home .moe-featured-hero .slider > button { flex-shrink: 0; width: 38px; height: 38px; }
 .home .moe-featured-hero .slider > div {
   flex-wrap: wrap;
   max-width: min(26vw, 280px);
@@ -1502,50 +1497,48 @@ main.home > .hero {
   opacity: .82;
 }
 .home .card .cover small em { font-style: normal; font-size: 9px; color: #c7c8d0; }
-/* Explicit mirrored animations: do not reuse a keyframe whose direction depends
-   on an inherited custom property (especially during a rapid reversal). */
 @media (prefers-reduced-motion: no-preference) {
-  .moe-featured-hero[data-motion="right"] .moe-hero-picture[data-layer="current"] {
-    animation: moe-hero-in-right .48s cubic-bezier(.22,.7,.28,1) both;
+  .moe-featured-hero[data-motion="next"] .moe-hero-picture[data-layer="current"] {
+    animation: moe-hero-enter-from-right .48s cubic-bezier(.22,.7,.28,1) both;
   }
-  .moe-featured-hero[data-motion="right"] .moe-hero-picture[data-layer="leaving"] {
-    animation: moe-hero-out-right .48s cubic-bezier(.22,.7,.28,1) both;
+  .moe-featured-hero[data-motion="next"] .moe-hero-picture[data-layer="leaving"] {
+    animation: moe-hero-exit-to-left .48s cubic-bezier(.22,.7,.28,1) both;
   }
-  .home .moe-featured-hero[data-motion="right"] .copy {
-    animation: moe-hero-label-right .36s ease-out both;
+  .home .moe-featured-hero[data-motion="next"] .copy {
+    animation: moe-hero-label-from-right .36s ease-out both;
   }
-  .moe-featured-hero[data-motion="left"] .moe-hero-picture[data-layer="current"] {
-    animation: moe-hero-in-left .48s cubic-bezier(.22,.7,.28,1) both;
+  .moe-featured-hero[data-motion="previous"] .moe-hero-picture[data-layer="current"] {
+    animation: moe-hero-enter-from-left .48s cubic-bezier(.22,.7,.28,1) both;
   }
-  .moe-featured-hero[data-motion="left"] .moe-hero-picture[data-layer="leaving"] {
-    animation: moe-hero-out-left .48s cubic-bezier(.22,.7,.28,1) both;
+  .moe-featured-hero[data-motion="previous"] .moe-hero-picture[data-layer="leaving"] {
+    animation: moe-hero-exit-to-right .48s cubic-bezier(.22,.7,.28,1) both;
   }
-  .home .moe-featured-hero[data-motion="left"] .copy {
-    animation: moe-hero-label-left .36s ease-out both;
+  .home .moe-featured-hero[data-motion="previous"] .copy {
+    animation: moe-hero-label-from-left .36s ease-out both;
   }
 }
-@keyframes moe-hero-in-right {
-  from { transform: translate3d(-100%,0,0); }
-  to { transform: translate3d(0,0,0); }
-}
-@keyframes moe-hero-out-right {
-  from { transform: translate3d(0,0,0); }
-  to { transform: translate3d(100%,0,0); }
-}
-@keyframes moe-hero-in-left {
+@keyframes moe-hero-enter-from-right {
   from { transform: translate3d(100%,0,0); }
   to { transform: translate3d(0,0,0); }
 }
-@keyframes moe-hero-out-left {
+@keyframes moe-hero-exit-to-left {
   from { transform: translate3d(0,0,0); }
   to { transform: translate3d(-100%,0,0); }
 }
-@keyframes moe-hero-label-right {
-  from { opacity: 0; transform: translateX(-14px); }
+@keyframes moe-hero-enter-from-left {
+  from { transform: translate3d(-100%,0,0); }
+  to { transform: translate3d(0,0,0); }
+}
+@keyframes moe-hero-exit-to-right {
+  from { transform: translate3d(0,0,0); }
+  to { transform: translate3d(100%,0,0); }
+}
+@keyframes moe-hero-label-from-right {
+  from { opacity: 0; transform: translateX(14px); }
   to { opacity: 1; transform: translateX(0); }
 }
-@keyframes moe-hero-label-left {
-  from { opacity: 0; transform: translateX(14px); }
+@keyframes moe-hero-label-from-left {
+  from { opacity: 0; transform: translateX(-14px); }
   to { opacity: 1; transform: translateX(0); }
 }
 @media (max-width: 940px) {
@@ -1576,8 +1569,8 @@ main.home > .hero {
     margin: 8px 0 10px;
   }
   .home .moe-featured-hero .copy p, .home .moe-empty-copy p { font-size: 13px; margin: 10px 0 14px; }
-  .home .moe-featured-hero .slider { bottom: 17px; width: 80%; justify-content: center; }
-  .home .moe-featured-hero .slider > div { max-width: 100%; }
+  .home .moe-featured-hero .slider { bottom: 7px; width: calc(100% - 32px); justify-content: center; }
+  .home .moe-featured-hero .slider > div { min-width: 0; max-width: calc(100% - 144px); }
   .home > .moe-empty-hero {
     flex-direction: column-reverse;
     align-items: flex-start;
@@ -1789,8 +1782,14 @@ main.home > .hero {
 @media(min-width:600px){.newsGrid{--columns:2}}
 @media(min-width:900px){.newsGrid{--columns:3}}
 @media(min-width:1200px){.newsGrid{--columns:4}}
-.home .rail-viewport > .newsGrid {display:flex;padding-top:2px}
-.home .newsCard {flex:0 0 min(94%,340px);scroll-snap-align:start}
+.home .rail-viewport:has(> .newsGrid) {padding-inline:0}
+.home .rail-viewport > .newsGrid {
+  grid-auto-flow:column;
+  grid-template-columns:none;
+  grid-auto-columns:calc((100% + 20px) / var(--columns,1) - 20px);
+  padding-top:2px;
+}
+.home .newsCard {scroll-snap-align:start}
 .newsCard {
   display:block;
   min-width:0;
@@ -1809,12 +1808,12 @@ main.home > .hero {
 .newsInfo {
   display:grid;
   grid-template-columns:minmax(0,1fr);
-  grid-template-rows:22px 48px 63px 24px;
-  gap:9px;
+  grid-template-rows:18px 48px 63px 24px;
+  gap:10px;
   padding:16px;
   color:#a1a1aa;
 }
-.newsInfo small {color:#a78bfa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;line-height:22px}
+.newsInfo small {color:#a78bfa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:18px}
 .newsInfo h3,.newsInfo p {
   display:-webkit-box;
   -webkit-box-orient:vertical;

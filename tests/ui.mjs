@@ -1,3 +1,4 @@
+import {checkSlider,checkNews,checkEdgeCases} from "./slider.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 const base = process.env.UI_BASE || "http://localhost:3199",
@@ -8,6 +9,9 @@ const base = process.env.UI_BASE || "http://localhost:3199",
 const errors = [],
   links = new Set();
 try {
+  await checkSlider(browser,base);
+  await checkNews(browser,base);
+  await checkEdgeCases(browser,base);
   for (const [width, height] of [
     [1440, 900],
     [390, 844],

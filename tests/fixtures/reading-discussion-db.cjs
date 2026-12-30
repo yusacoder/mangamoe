@@ -35,7 +35,7 @@ global.fetch=async(input,init)=>{
   if(name==='record_reading')return json(true);
   return json(true);
  }
- let rows= name==='settings'?[{data:{members:'Evet'}}]:name==='members'?users:name==='metrics'?[{id:book,views:0,stars:ratings()?.stars??0,fans:0,daily:0,weekly:0}]:name==='pages'?Array.from({length:4},(_,i)=>({chapter:cid,path:'qa'+i,position:i,media:{width:414,height:623,source_url:'https://images.example.org/p'+i+'.webp'}})):name==='manga_comment_list'?comments():name==='review_public_metrics'?(ratings()?[ratings()]:[]):data[name]||[];
+ let rows= name==='settings'?[{data:{members:'Evet'}}]:(name==='members'||name==='desk_access')?users:name==='metrics'?[{id:book,views:0,stars:ratings()?.stars??0,fans:0,daily:0,weekly:0}]:name==='pages'?Array.from({length:4},(_,i)=>({chapter:cid,path:'qa'+i,position:i,media:{width:414,height:623,source_url:'https://images.example.org/p'+i+'.webp'}})):name==='manga_comment_list'?comments():name==='review_public_metrics'?(ratings()?[ratings()]:[]):data[name]||[];
  const filter=row=>[...u.searchParams].filter(([k])=>!['select','order','limit','offset','on_conflict'].includes(k)).every(([k,v])=>matches(row,k,v));
  if(method==='POST'&&data[name]){
    const a=Array.isArray(body)?body:[body];for(const r of a){

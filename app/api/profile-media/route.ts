@@ -15,7 +15,8 @@ import {
 
 export const maxDuration = 60;
 export const POST = post(async (v) => {
-  const { user, d } = await gate();
+  const { user, d, restrictions } = await gate();
+  if(restrictions?.includes("profile"))throw Error("forbidden");
   const kind = z.enum(["avatar", "banner"]).parse(v.kind);
   const mode = z.enum(["sign", "finish", "remove"]).parse(v.op);
   const spec = PROFILE_IMAGES[kind];

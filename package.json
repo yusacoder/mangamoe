@@ -8,10 +8,11 @@
     "start": "next start",
     "test:ui": "node tests/ui.mjs",
     "test:reading-ui": "node tests/run-reading-discussion-ui.mjs",
+    "test:staff-ui": "node tests/run-reading-discussion-ui.mjs staff",
     "test:panel-ui": "node tests/run-reading-discussion-ui.mjs panel",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 tests/db.mjs tests/media.mjs tests/community.mjs tests/profile-media.mjs tests/hero.mjs tests/client-cache.mjs tests/mal-oauth.mjs tests/support.mjs tests/shell.mjs tests/global-migrations.mjs tests/content-engine.mjs tests/engine-db.mjs tests/reading-progress.mjs tests/panel-reading-progress.mjs tests/mobile-dock.mjs",
+    "test": "node --test --test-concurrency=1 tests/staff.mjs tests/db.mjs tests/media.mjs tests/community.mjs tests/profile-media.mjs tests/hero.mjs tests/client-cache.mjs tests/mal-oauth.mjs tests/support.mjs tests/shell.mjs tests/global-migrations.mjs tests/content-engine.mjs tests/engine-db.mjs tests/reading-progress.mjs tests/panel-reading-progress.mjs tests/mobile-dock.mjs",
     "test:dock-ui": "node tests/mobile-dock-ui.mjs"
   },
   "dependencies": {

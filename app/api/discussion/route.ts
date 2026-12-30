@@ -81,8 +81,8 @@ export async function GET(req: Request) {
     const people = ids.length
       ? check(
           await d
-            .from("members")
-            .select("id,username,role,profile")
+            .from("desk_access")
+            .select("id,username,role,profile,duties")
             .in("id", ids)
             .eq("banned", false),
         )
@@ -120,7 +120,7 @@ export async function GET(req: Request) {
           ? {
               id: p.id,
               username: p.username,
-              role: p.role,
+              role: p.role, duties:p.duties,
               profile:
                 p.profile.private === "Evet" && p.id !== user?.id
                   ? {}
@@ -185,8 +185,9 @@ export const POST = post(async (v) => {
     action = z
       .enum(["rate", "unrate", "save", "edit", "delete", "react", "report"])
       .parse(v.action);
-  const { user, d } = await gate(),
+  const { user, d, restrictions } = await gate(),
     member = user.id;
+  if (restrictions?.includes("mute") && ["save","edit"].includes(action)) throw Error("forbidden");
   if (v.expectedMember !== member) throw Error("forbidden");
   await published(book);
   await limit(

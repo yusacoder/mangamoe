@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Bell,
   BookOpen,
@@ -64,9 +64,15 @@ export default function Inbox({
       lock(false);
     }
   }
+  const [now,setNow]=useState(()=>Date.now());
+  useEffect(()=>{
+    if(!alerts.some(a=>a.details?.ends))return;
+    const timer=setInterval(()=>setNow(Date.now()),15000);
+    return ()=>clearInterval(timer);
+  },[alerts]);
   const rows = alerts.filter(
     (a) =>
-      (!unread || !a.seen) &&
+      (!a.details?.ends||Date.parse(a.details.ends)>now) && (!unread || !a.seen) &&
       (category ? category === group(a) : !muted.includes(group(a))),
   );
   return (
@@ -126,7 +132,7 @@ export default function Inbox({
           const c = group(a),
             Icon = icons[c],
             url =
-              a.event?.match(/^manga-reply:[a-z0-9-]+:[a-f0-9-]{36}:[a-f0-9-]{36}$/) ? "/manga/"+a.event.split(":")[1]+"#yorum-"+a.event.split(":").slice(2).join("-") : c === "Talepler"
+              a.details ? "" : a.event?.startsWith("staff:")?"/profil":a.event?.match(/^manga-reply:[a-z0-9-]+:[a-f0-9-]{36}:[a-f0-9-]{36}$/) ? "/manga/"+a.event.split(":")[1]+"#yorum-"+a.event.split(":").slice(2).join("-") : c === "Talepler"
                 ? "/talepler" +
                   (a.event?.startsWith("request:")
                     ? "#" + a.event.split(":")[1]
@@ -140,7 +146,10 @@ export default function Inbox({
             <div className="alertRow" data-new={!a.seen} key={a.id}>
               {a.reply?.avatar?<img src={art(a.reply.avatar)} className="alert-avatar" alt="" width={36} height={36} loading="lazy"/>:<Icon size={19} />}
               <div>
+                {a.details?.image&&<img src={art(a.details.image)} loading="lazy" alt="" style={{maxWidth:"100%",maxHeight:160}}/>}
+                {a.details?.type&&<small>{a.details.type}</small>}
                 {url ? <Link href={url}>{a.body}</Link> : a.body}
+                {a.details?.link?.startsWith("https://")&&<a href={a.details.link} target="_blank" rel="noreferrer" className="chip" onClick={()=>void send("noticeClick",{id:a.id,expectedMember:member}).then(()=>router.refresh()).catch(()=>warn("Tıklama kaydedilemedi."))}>{a.details.button||"Aç"}</a>}
                 {a.reply?.preview&&<small className="alert-preview">{a.reply.preview}</small>}
                 <small>
                   {c}{" "}

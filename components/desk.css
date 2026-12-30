@@ -1,0 +1,461 @@
+.moe-desk > section,
+.moe-desk article img {
+  margin: 0;
+}
+.moe-desk article.desk-card {
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  color: inherit;
+  font: inherit;
+  white-space: normal;
+}
+.moe-desk article.desk-card p {
+  color: #d6d4dc;
+  font: inherit;
+}
+.wrap:has(.moe-desk) {
+  margin-top: 24px;
+}
+.wrap:has(.moe-desk) > h1 {
+  font-size: 26px;
+  margin-bottom: 20px;
+}
+.moe-desk {
+  --line: #27272a;
+  --dim: #a1a1aa;
+  --muted: #a1a1aa;
+  --card: #0f0d14;
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+  background: #09090b;
+  color: #fafafa;
+  line-height: 1.45;
+  font-size: 14px;
+  padding-bottom: calc(90px + env(safe-area-inset-bottom));
+  min-height: 62dvh;
+  transition: grid-template-columns 0.2s;
+}
+.moe-desk :is(h2, h3, h4, p, pre) {
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.moe-desk h2 {
+  font-size: clamp(19px, 2vw, 26px);
+  letter-spacing: -0.04em;
+}
+.moe-desk h3 {
+  font-size: 17px;
+}
+.moe-desk
+  :is(
+    section,
+    fieldset,
+    .desk-grid,
+    .desk-card,
+    .desk-stats,
+    .desk-dialog,
+    .desk-grow,
+    form,
+    label,
+    div,
+    span
+  ) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.moe-desk section,
+.moe-desk .desk-dialog[open],
+.moe-desk .desk-card:not(.desk-line),
+.moe-desk fieldset {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.moe-desk small {
+  font-size: 12px;
+  display: block;
+  color: var(--dim);
+  font-weight: 450;
+}
+.moe-desk button,
+.moe-desk aside a,
+.moe-desk summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 13px;
+  border-radius: 9px;
+  min-height: 38px;
+  background: #191620;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    background-color 0.18s,
+    border-color 0.18s,
+    color 0.18s;
+}
+.moe-desk :is(button:not(:disabled), aside a, summary):hover,
+.moe-desk [aria-pressed="true"] {
+  color: #fafafa;
+  background: #271e37;
+  border-color: #64507f;
+}
+.moe-desk button.primary {
+  background: #7c3aed;
+  border-color: #7c3aed;
+  color: white;
+}
+.moe-desk button.primary:not(:disabled):hover {
+  background: #8b5cf6;
+}
+.moe-desk :is(button, a, summary, input, textarea, select):focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 2px;
+}
+.moe-desk aside {
+  display: grid;
+  gap: 3px;
+  position: sticky;
+  top: 94px;
+  max-height: calc(100dvh - 114px);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 10px;
+  background: #0f0d14;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.moe-desk aside :is(a, button) {
+  background: transparent;
+  border-color: transparent;
+  justify-content: flex-start;
+  color: #b9b4c2;
+  gap: 11px;
+  text-align: left;
+}
+.moe-desk aside .desk-between {
+  padding-left: 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 5px;
+  padding-bottom: 7px;
+}
+.moe-desk aside [aria-current="page"] {
+  background: #7c3aed26;
+  color: #c4a9ff;
+}
+.moe-desk aside a {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  color: #a78bfa;
+}
+.moe-desk .desk-mobile {
+  display: none;
+}
+.moe-desk .desk-line,
+.moe-desk .desk-between {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.moe-desk .desk-between {
+  justify-content: space-between;
+  gap: 12px;
+}
+.moe-desk .desk-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #a78bfa12;
+  color: #b89af7;
+  font-size: 12px;
+}
+.moe-desk .desk-stats,
+.moe-desk .desk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.moe-desk .desk-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.moe-desk .desk-stats > div,
+.moe-desk .desk-card,
+.moe-desk .desk-empty {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 16px;
+}
+.moe-desk .desk-stats strong {
+  display: block;
+  font-size: 23px;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.moe-desk .desk-card {
+  animation: desk-appear 0.18s ease-out;
+}
+.moe-desk .desk-card > p {
+  white-space: pre-wrap;
+}
+.moe-desk .desk-card img {
+  max-width: 100%;
+}
+.moe-desk .desk-avatar,
+.moe-desk .desk-cover {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #2a213e;
+  color: #cbb5ff;
+  object-fit: cover;
+  display: inline-grid;
+  place-content: center;
+  font-weight: 650;
+  flex: none;
+}
+.moe-desk .desk-cover {
+  width: 62px;
+  height: 85px;
+  border-radius: 8px;
+  margin-right: 6px;
+}
+.moe-desk .desk-banner {
+  width: 100%;
+  height: 98px;
+  object-fit: cover;
+}
+.moe-desk .desk-grow {
+  flex: 1 1 175px;
+}
+.moe-desk .desk-tools {
+  position: sticky;
+  top: 76px;
+  padding: 10px 0;
+  z-index: 3;
+  background: #09090bf7;
+  border-bottom: 1px solid var(--line);
+}
+.moe-desk .desk-tools :is(input, select) {
+  width: auto;
+  padding: 10px;
+  max-width: 100%;
+  font-size: 13px;
+}
+.moe-desk label.desk-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 190px;
+  padding-left: 11px;
+  background: var(--card);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.moe-desk label.desk-search input {
+  flex: 1;
+  border: 0;
+}
+.moe-desk pre {
+  font-size: 12px;
+  white-space: pre-wrap;
+  padding: 12px;
+  background: #09090b;
+  max-height: 340px;
+  overflow: auto;
+  color: #d3ceda;
+}
+.moe-desk details[open] summary {
+  margin-bottom: 10px;
+  color: #bda7fd;
+}
+.moe-desk details {
+  min-width: 0;
+  max-width: 100%;
+}
+.moe-desk .desk-dialog {
+  width: min(800px, calc(100% - 24px));
+  max-width: 100%;
+  max-height: 88dvh;
+  padding: 22px 22px max(24px, env(safe-area-inset-bottom));
+  border: 1px solid #37303f;
+  border-radius: 16px;
+  color: #fafafa;
+  background: #131019;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: auto;
+  animation: desk-appear 0.2s ease-out;
+}
+.moe-desk .desk-dialog::backdrop {
+  background: #030205bd;
+  backdrop-filter: blur(4px);
+}
+.moe-desk .desk-dialog > .desk-between {
+  position: sticky;
+  top: -22px;
+  background: #131019;
+  padding: 8px 0;
+  z-index: 2;
+}
+.moe-desk fieldset {
+  padding: 0;
+  margin: 0;
+  border: none;
+}
+.moe-desk form {
+  max-width: none;
+  margin: 0;
+}
+.moe-desk .desk-pick,
+.moe-desk .desk-check {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 10px;
+  border-radius: 10px;
+  background: #0f0d14;
+  cursor: pointer;
+}
+.moe-desk .desk-check input {
+  width: 18px;
+  height: 18px;
+}
+.moe-desk .entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.moe-desk .entry small {
+  flex: 1 1 140px;
+}
+.moe-desk .entry img {
+  height: 64px;
+  width: 45px;
+  object-fit: contain;
+}
+.moe-desk progress {
+  width: 100%;
+  accent-color: #8b5cf6;
+}
+.moe-desk .desk-note,
+.moe-desk output {
+  color: #d4c2ff;
+}
+.moe-desk .desk-empty {
+  color: #a1a1aa;
+  text-align: center;
+  padding: 32px;
+}
+.moe-desk .desk-skeleton {
+  height: 180px;
+  background: repeating-linear-gradient(#131019 0 45px, transparent 45px 58px);
+  border-radius: 10px;
+  animation: desk-appear 0.2s ease;
+}
+@keyframes desk-appear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (min-width: 901px) {
+  .moe-desk.slim {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+  .moe-desk.slim aside :is(strong, span) {
+    display: none;
+  }
+  .moe-desk.slim aside .desk-between {
+    padding-left: 0;
+  }
+}
+@media (max-width: 900px) {
+  .moe-desk {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .moe-desk section {
+    width: 100%;
+  }
+  .moe-desk aside {
+    display: none;
+    position: static;
+    max-height: none;
+    width: 100%;
+  }
+  .moe-desk.expanded aside {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    animation: desk-appear 0.18s;
+  }
+  .moe-desk aside .desk-between {
+    display: none;
+  }
+  .moe-desk .desk-mobile {
+    display: inline-flex;
+  }
+  .moe-desk .desk-tools {
+    position: static;
+  }
+  .moe-desk button,
+  .moe-desk summary,
+  .moe-desk aside a {
+    min-height: 44px;
+    padding: 9px;
+  }
+  .moe-desk :is(input, select, textarea),
+  .moe-desk .desk-tools :is(input, select) {
+    font-size: 16px;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+@media (max-width: 580px) {
+  .moe-desk .desk-dialog {
+    padding: 13px 13px max(20px, env(safe-area-inset-bottom));
+  }
+  .moe-desk .desk-dialog > .desk-between {
+    top: -13px;
+  }
+  .moe-desk .desk-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .moe-desk .desk-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .moe-desk .desk-card,
+  .moe-desk .desk-stats > div {
+    padding: 12px;
+  }
+  .moe-desk .desk-tools input[type="date"] {
+    flex: 1 1 115px;
+    width: 122px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .moe-desk * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

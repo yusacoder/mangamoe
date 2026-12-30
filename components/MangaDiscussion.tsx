@@ -1,4 +1,5 @@
 "use client";
+import {StaffBadge,ReportButton} from "./StaffBadge";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Heart, MessageCircle, MoreHorizontal, Pin, Star } from "lucide-react";
@@ -509,9 +510,7 @@ function Discussion({
               ) : (
                 "Üye"
               )}
-              {row.person?.role && row.person.role !== "Üye" && (
-                <small> · {row.person.role}</small>
-              )}
+              <StaffBadge person={row.person}/>
               {row.person?.profile.badge && (
                 <small> · {row.person.profile.badge}</small>
               )}
@@ -627,15 +626,7 @@ function Discussion({
                       </>
                     ) : (
                       user && (
-                        <button
-                          onClick={() => {
-                            const reason = prompt("Şikayet nedeni");
-                            if (reason)
-                              void act("report", { id: row.id, reason });
-                          }}
-                        >
-                          Şikayet et
-                        </button>
+                        <ReportButton send={reason=>void act("report",{id:row.id,reason})}/>
                       )
                     )}
                     {user && canModerate && (

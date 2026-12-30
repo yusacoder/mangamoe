@@ -15,7 +15,7 @@ import {
   session,
 } from "@/lib/server";
 import { fields, post, slug, str } from "@/lib/http";
-import { shelves, permissions, canPublish } from "@/lib/model";
+import { shelves, canPublish } from "@/lib/model";
 import { normalizeCatalog, formatLabel } from "@/lib/catalog";
 import { parseHeroSlides } from "@/lib/hero";
 const uuid = z.uuid();
@@ -68,7 +68,7 @@ export const POST = post(async (v) => {
       .throwOnError();
     return;
   }
-  const { user, owner, verified, access } = await gate(),
+  const { user, owner, verified, access, restrictions } = await gate(),
     member = user.id;
   requireExpectedMember(v.expectedMember, member);
   if (op === "signin") {
@@ -139,7 +139,11 @@ export const POST = post(async (v) => {
     invalidatePublic(publicTags.metrics);
     return;
   }
+  if(op==="noticeClick"){
+    await d.from("alerts").update({seen:true,clicked:true}).eq("member",member).eq("id",uuid.parse(v.id)).not("announcement","is",null).throwOnError();return;
+  }
   if (op === "profile") {
+    if(restrictions?.includes("profile"))throw Error("forbidden");
     const data = fields.parse(v.data);
     const profile = Object.fromEntries(
       ["bio", "social", "private", "frame", "bannerItem"].map((k) => [
@@ -297,6 +301,7 @@ export const POST = post(async (v) => {
     if (kind === "application" && subject !== "basvuru")
       throw Error("forbidden");
     if (kind === "comment") {
+      if(restrictions?.includes("mute"))throw Error("forbidden");
       // Manga and chapter feedback use the separate moderated API.
       const news = await d
         .from("items")
@@ -306,6 +311,11 @@ export const POST = post(async (v) => {
         .lte("publish_at", now)
         .maybeSingle();
       if (news.error || !news.data) throw Error("forbidden");
+    }
+    if(kind==="report"){
+      const news=await d.from("activity").select("id").eq("id",uuid.parse(subject)).eq("kind","comment").eq("hidden",false).maybeSingle();
+      if(news.error)throw Error("database");
+      if(news.data){await d.from("community_reports").upsert({news:subject,member,reason:str.max(1000).parse(body)},{onConflict:"member,news",ignoreDuplicates:true}).throwOnError();return}
     }
     const notify = new Set<string>();
     if (["vote", "like", "follow", "block"].includes(kind)) {
@@ -443,14 +453,13 @@ export const POST = post(async (v) => {
     moderate: "moderasyon",
     mergeRequests: "owner",
     requestStatus: "owner",
-    role: "owner",
-    permissions: "owner",
+
     give: "magaza",
     badge: "owner",
     alert: "bildirim",
   };
   if (
-    !verified ||
+    !owner || !verified ||
     !Object.hasOwn(required, op) ||
     !access.includes(required[op])
   )
@@ -693,7 +702,7 @@ export const POST = post(async (v) => {
       .eq("id", uuid.parse(id))
       .in("kind", ["request", "comment", "report"])
       .throwOnError();
-  } else if (["role", "ban", "badge"].includes(op)) {
+  } else if (["ban", "badge"].includes(op)) {
     const target = check(
       await d.from("members").select("*").eq("id", uuid.parse(id)).single(),
     );
@@ -712,10 +721,7 @@ export const POST = post(async (v) => {
         throw Error("forbidden");
       return;
     }
-    const change =
-      op === "ban"
-        ? { banned: z.boolean().parse(v.banned) }
-        : { role: str.parse(v.role) };
+    const change = { banned: z.boolean().parse(v.banned) };
     await d
       .from("members")
       .update(change)
@@ -723,13 +729,6 @@ export const POST = post(async (v) => {
       .eq("role", target.role)
       .throwOnError();
     if (op === "ban") invalidatePublic(publicTags.metrics);
-  } else if (op === "permissions") {
-    if (["Kurucu", "Üye"].includes(id)) throw Error();
-    await d
-      .from("roles")
-      .update({ permissions: z.array(z.enum(permissions)).parse(v.list) })
-      .eq("name", id)
-      .throwOnError();
   } else if (op === "give")
     await d
       .from("gifts")

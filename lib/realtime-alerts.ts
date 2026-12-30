@@ -29,7 +29,8 @@ export function subscribeAlerts(config:{url:string;key:string},member:string,lis
       if(current!==c)return;
       const row=event.new as Record<string,unknown>;
       if(row.member!==member||typeof row.id!=="string"||typeof row.body!=="string"||typeof row.seen!=="boolean")return;
-      const item={id:row.id,body:row.body,seen:row.seen,created_at:typeof row.created_at==="string"?row.created_at:undefined,event:typeof row.event==="string"?row.event:undefined};
+      if(typeof row.event==="string"&&row.event.startsWith("staff:"))window.dispatchEvent(new Event("moe:staff"));
+      const item={details:row.details,id:row.id,body:row.body,seen:row.seen,created_at:typeof row.created_at==="string"?row.created_at:undefined,event:typeof row.event==="string"?row.event:undefined};
       if(c.recent.some(x=>x.id===item.id))return;
       c.recent=[item,...c.recent].slice(0,40);
       c.listeners.forEach(fn=>fn(item));

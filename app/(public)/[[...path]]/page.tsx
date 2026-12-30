@@ -7,7 +7,7 @@ import Article from "@/components/Article";
 import PublicMaintenance from "@/components/PublicMaintenance";
 import {makeShellSnapshot} from "@/lib/shell-state";
 export const dynamic = "force-dynamic";
-type Props = { params: Promise<{ path?: string[] }> };
+type Props = { searchParams:Promise<{araclar?:string}>;params: Promise<{ path?: string[] }> };
 export async function generateMetadata({ params }: Props) {
   const { path = [] } = await params,
     [cfg, items] = await Promise.all([
@@ -18,9 +18,9 @@ export async function generateMetadata({ params }: Props) {
     ]),
     item = items.find((i) => link(i) === "/" + path.join("/"));
   const title =
-      (item?.data.title || routes[path[0]] || "Manga") + " | Manga Moe",
+      (item?.data.seoTitle || item?.data.title || routes[path[0]] || "Manga") + " | Manga Moe",
     description =
-      item?.data.description ||
+      item?.data.seoDescription || item?.data.description ||
       cfg.description ||
       "Türkçe manga, manhwa ve manhua oku. Serileri keşfet, okuma listeni oluştur ve manga haberlerini takip et.";
   return {
@@ -47,7 +47,7 @@ export async function generateMetadata({ params }: Props) {
     },
   };
 }
-export default async function Page({ params }: Props) {
+export default async function Page({ params,searchParams }: Props) {
   const { path = [] } = await params,
     [page = "", id = ""] = path;
   if (
@@ -77,7 +77,8 @@ export default async function Page({ params }: Props) {
     (page === "profil" && id && !s.people.some((p) => p.username === id))
   )
     notFound();
-  const admin = page === "yonetim" && actor.verified ? await adminData() : null;
+  const legacy=page==="yonetim" && actor.owner && (await searchParams).araclar==="1";
+  const admin = page === "yonetim" && actor.verified ? legacy ? await adminData() : {} : null;
   return (
     <Site key={path.join("/")} initial={s} page={page} id={id} admin={admin}>
       {page === "haberler" && item ? (

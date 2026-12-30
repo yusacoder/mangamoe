@@ -106,6 +106,8 @@ export const identity = cache(
     access: string[];
     owner: boolean;
     verified: boolean;
+    accountNotice?: string;
+    restrictions?: string[];
   }> => {
     const guest = { access: [], owner: false, verified: false };
     if (!active) return guest;
@@ -115,14 +117,21 @@ export const identity = cache(
       } = await auth.auth.getUser();
     if (!user) return guest;
     const d = db(),
-      p = check(
+      record = check(
         await d
-          .from("members")
-          .select("id,username,role,profile,banned,created_at")
+          .from("desk_access")
+          .select("id,username,role,profile,banned,created_at,duties,limits,suspended")
           .eq("id", user.id)
           .single(),
-      ) as Person;
-    if (p.banned) return guest;
+      ) as Person & {limits?:string[]; suspended?:boolean};
+    const {limits:restrictions=[],suspended,...p}=record;
+    if (p.banned || suspended) {
+      const {data}=await d.from("user_sanctions").select("kind,reason,ends")
+        .eq("member",p.id).eq("kind",p.banned?"ban":"suspend").is("lifted",null)
+        .order("ends",{ascending:false}).limit(1).maybeSingle();
+      const until=data?.ends? " · Bitiş "+new Date(data.ends).toLocaleString("tr-TR",{timeZone:"Europe/Istanbul"})+" TSİ":"";
+      return {...guest,accountNotice:(p.banned?"Hesabın yasaklandı.":"Hesabın geçici olarak askıya alındı.")+" "+(data?.reason||"")+until};
+    }
     const owner =
       p.role === "Kurucu" &&
       !!user.email_confirmed_at &&
@@ -138,20 +147,12 @@ export const identity = cache(
       return guest;
     const access: string[] = owner
       ? [...permissions, "owner"]
-      : p.role === "Üye"
-        ? []
-        : check(
-            await d
-              .from("roles")
-              .select("permissions")
-              .eq("name", p.role)
-              .single(),
-          ).permissions.filter((k: string) => permissions.includes(k));
+      : (p.duties||[]).map(k=>"staff:"+k);
     const verified =
       access.length > 0 &&
       (await auth.auth.mfa.getAuthenticatorAssuranceLevel()).data
         ?.currentLevel === "aal2";
-    return { user: p, access, owner, verified };
+    return { user: p, access, owner, verified,restrictions };
   },
 );
 export async function gate(permission?: string) {
@@ -266,8 +267,8 @@ export async function algorithmData(cfg: Fields) {
 // authenticated inbox read, never a shared/persistent private-data cache.
 const ownAlerts = cache(async (member: string): Promise<State["alerts"]> => {
   const d=db();
-  const alerts: State["alerts"] = check(await d.from("alerts").select("id,body,seen,created_at,event").eq("member",member)
-    .order("created_at",{ascending:false}).limit(80)).map(a=>({...a,event:(a.event?.startsWith("request:")||/^chapter:[a-f0-9-]{36}:[a-z0-9-]+$/.test(a.event)||/^manga-reply:[a-z0-9-]{1,100}:[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(a.event))?a.event:undefined}));
+  const alerts: State["alerts"] = check(await d.from("alerts").select("id,body,seen,created_at,event,details").eq("member",member)
+    .order("created_at",{ascending:false}).limit(80)).filter(a=>!a.details?.ends||Date.parse(a.details.ends)>Date.now()).map(a=>({...a,event:(a.event?.startsWith("staff:")||a.event?.startsWith("announcement:")||a.event?.startsWith("request:")||/^chapter:[a-f0-9-]{36}:[a-z0-9-]+$/.test(a.event)||/^manga-reply:[a-z0-9-]{1,100}:[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(a.event))?a.event:undefined}));
   const events=alerts.filter(a=>a.event?.startsWith("manga-reply:"));
   if(!events.length)return alerts;
   const ids=[...new Set(events.flatMap(a=>a.event!.split(":").slice(2)))];
@@ -326,8 +327,8 @@ export async function loadState(
     cachedMetrics(),
     ["profil", "ekip", "liderler", "talepler","haberler"].includes(page)
       ? d
-          .from("members")
-          .select(page==="haberler"&&!id?"id,username,role":"id,username,role,profile,created_at")
+          .from("desk_access")
+          .select(page==="haberler"&&!id?"id,username,role,duties":"id,username,role,profile,created_at,duties")
           .eq("banned", false)
           .limit(1000).overrideTypes<State["people"],{merge:false}>()
       : Promise.resolve({ data: [], error: null }),
@@ -360,6 +361,7 @@ export async function loadState(
     config: { url, key, google: env.MOE_GOOGLE_ENABLED === "true", mal: !!malOAuthConfig(env) },
     user,
     access,
+    accountNotice:page==="profil"&&!id?actor.accountNotice:undefined,
     canModerate: actor.verified && access.includes("moderasyon"),
     trend,
     chapters: allChapters.filter((c) => itemById.has(c.book)),
@@ -494,7 +496,7 @@ export async function loadState(
       const request = page === "talepler";
       const posts = check(await d.from("activity")
         .select("id,member,kind,subject,body,created_at,reply,pinned,spoiler")
-        .eq("kind", request ? "request" : "comment")
+        .eq("kind", request ? "request" : "comment").eq("hidden",false)
         .eq("subject", request ? "talepler" : id)
         .order("created_at", { ascending: false }).limit(1000)) as Activity[];
       const visible = posts.filter(a => !blocked.has(a.member));

@@ -1,3 +1,4 @@
+import {publicProfileLinks} from "./public-profile-links";
 import {externalLinks} from "./content-engine/links";
 import {groupVotes,unpack} from "./requests";
 import { resolveSources } from "./sources";
@@ -55,6 +56,8 @@ export function db() {
   if (!active) throw Error("offline");
   return (serviceClient ??= createServiceClient());
 }
+/** Public client configuration only; never sends the service secret. */
+export function publicReaderConfig(){return active?{url,key}:undefined;}
 export async function session() {
   const jar = await cookies();
   return createServerClient(url, key, {
@@ -268,15 +271,18 @@ export async function algorithmData(cfg: Fields) {
 const ownAlerts = cache(async (member: string): Promise<State["alerts"]> => {
   const d=db();
   const alerts: State["alerts"] = check(await d.from("alerts").select("id,body,seen,created_at,event,details").eq("member",member)
-    .order("created_at",{ascending:false}).limit(80)).filter(a=>!a.details?.ends||Date.parse(a.details.ends)>Date.now()).map(a=>({...a,event:(a.event?.startsWith("staff:")||a.event?.startsWith("announcement:")||a.event?.startsWith("request:")||/^chapter:[a-f0-9-]{36}:[a-z0-9-]+$/.test(a.event)||/^manga-reply:[a-z0-9-]{1,100}:[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(a.event))?a.event:undefined}));
-  const events=alerts.filter(a=>a.event?.startsWith("manga-reply:"));
+    .order("created_at",{ascending:false}).limit(80)).filter(a=>!a.details?.ends||Date.parse(a.details.ends)>Date.now()).map(a=>({...a,event:(/^social:(?:wave|wave-reply|intro|intro-accepted|restriction):[a-f0-9-]{36}$/.test(a.event||"")||a.event==="username-lowercase-20261230"||a.event?.startsWith("staff:")||a.event?.startsWith("announcement:")||a.event?.startsWith("request:")||/^chapter:[a-f0-9-]{36}:[a-z0-9-]+$/.test(a.event)||/^manga-(?:reply|mention):[a-z0-9-]{1,100}:[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(a.event)||/^manga-like:[a-z0-9-]{1,100}:[a-f0-9-]{36}:[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(a.event))?a.event:undefined}));
+  const events=alerts.filter(a=>/^manga-(?:reply|mention|like):/.test(a.event||""));
   if(!events.length)return alerts;
-  const ids=[...new Set(events.flatMap(a=>a.event!.split(":").slice(2)))];
-  const {data:visible,error}=await d.from("manga_comment_list").select("id,member,book,parent,root,body,spoiler,deleted").in("id",ids);
+  const ids=[...new Set(events.flatMap(a=>a.event!.split(":").slice(2,4)))];
+  const {data:visible,error}=await d.from("manga_comment_list").select("id,member,book,parent,root,body,spoiler,deleted,chapter_id,external_label,page_id").in("id",ids);
   // Fail closed: if moderation or visibility cannot be checked, retain only
   // the generic notice, never an old comment excerpt.
   if(error||!visible)return alerts;
-  const entries=visible.filter(r=>!r.deleted);
+  const blocks=await d.from("activity").select("member,subject").eq("kind","block").or("member.eq."+member+",subject.eq."+member).limit(2000);
+  if(blocks.error)return alerts;
+  const blocked=new Set((blocks.data||[]).map(r=>r.member===member?r.subject:r.member));
+  const entries=visible.filter(r=>!r.deleted&&!blocked.has(r.member));
   const parents=[...new Set(entries.flatMap(r=>r.parent?[r.parent]:[]))];
   const parentRows=parents.length?await d.from("manga_comment_list").select("id,member,book,deleted").in("id",parents):{data:[],error:null};
   if(parentRows.error)return alerts;
@@ -284,13 +290,22 @@ const ownAlerts = cache(async (member: string): Promise<State["alerts"]> => {
   const people=idsByAuthor.length?await d.from("members").select("id,profile").in("id",idsByAuthor).eq("banned",false):{data:[],error:null};
   if(people.error)return alerts;
   return alerts.map(a=>{
-    if(!a.event?.startsWith("manga-reply:"))return a;
-    const [,book,root,id]=a.event.split(":");
-    const reply=entries.find(x=>x.id===id&&x.book===book&&x.root===root);
-    if(!reply||!entries.some(x=>x.id===root&&x.book===book)||!parentRows.data?.some(p=>p.id===reply.parent&&p.member===member&&p.book===book&&!p.deleted))return a;
-    const profile=people.data?.find(x=>x.id===reply.member)?.profile;
-    return {...a,reply:{avatar:profile?.private!=="Evet"&&typeof profile?.avatar==="string"?profile.avatar:undefined,preview:reply.spoiler?"Spoiler içeriyor":typeof reply.body==="string"?reply.body.slice(0,120):undefined}};
+    if(!/^manga-(?:reply|mention|like):/.test(a.event||""))return a;
+    const [kind,book,root,id]=a.event!.split(":");
+    const entry=entries.find(x=>x.id===id&&x.book===book&&(x.root||x.id)===root);
+    if(!entry||!visible.some(x=>x.id===root&&x.book===book))return a;
+    if(kind==="manga-reply"&&!parentRows.data?.some(p=>p.id===entry.parent&&p.member===member&&p.book===book&&!p.deleted))return a;
+    if(kind==="manga-like"&&entry.member!==member)return a;
+    const path=entry.chapter_id?"/oku/"+book+"/"+entry.chapter_id:entry.external_label?"/paneller/"+book+"/"+entry.external_label:"/manga/"+book;
+    const href=path+(entry.page_id?"?panel="+encodeURIComponent(entry.page_id):"")+"#yorum-"+(entry.root?root+"-"+id:id);
+    const profile=people.data?.find(x=>x.id===entry.member)?.profile;
+    return {...a,reply:{
+      href,
+      avatar:kind!=="manga-like"&&profile?.private!=="Evet"&&typeof profile?.avatar==="string"?profile.avatar:undefined,
+      preview:kind==="manga-reply"?(entry.spoiler||entry.chapter_id||entry.external_label?"Spoiler olabilir":typeof entry.body==="string"?entry.body.slice(0,120):undefined):undefined
+    }};
   });
+
 });
 export async function publicShellState() {
   const [cfg,actor] = await Promise.all([settings(), identity()]);
@@ -301,6 +316,13 @@ export async function publicShellState() {
     alerts: actor.user ? await ownAlerts(actor.user.id) : [],
     config: active ? {url,key} : undefined,
   };
+}
+/** Only the server can resolve a legacy username; history is not a public table. */
+export async function resolveProfileUsername(name:string):Promise<string|null> {
+  if(!active || name.length>100) return null;
+  const result=await db().rpc("resolve_member_username",{p_name:name});
+  if(result.error) throw Error("database");
+  return typeof result.data === "string" ? result.data : null;
 }
 export async function loadState(
   page: string,
@@ -335,6 +357,13 @@ export async function loadState(
   ]);
   const { user, access } = actor,
     me = user?.id;
+  // A direct profile link must work even when the member is outside the
+  // existing capped people list; select just that public account explicitly.
+  if(page === "profil" && id && /^[a-z0-9_]{3,30}$/.test(id) && profiles.data && !profiles.data.some(p => p.username === id)) {
+    const target = await d.from("desk_access").select("id,username,role,profile,created_at,duties").eq("username",id).eq("banned",false).maybeSingle();
+    if(target.error) throw Error("database");
+    if(target.data) (profiles.data as State["people"]).push(target.data as State["people"][number]);
+  }
   // Metrics decorate per-request copies, never shared cache objects.
   const items = catalog.map((item) => ({ ...item }));
   const itemById = new Map(items.map((i) => [i.id, i])),
@@ -373,7 +402,7 @@ export async function loadState(
           ? {}
           : Object.fromEntries(["avatar", "banner", "bio", "social", "badge", "frame", "bannerItem"]
               .filter(k => typeof p.profile[k] === "string")
-              .map(k => [k, p.profile[k]])),
+              .map(k => [k, k==="social"?publicProfileLinks(p.profile[k]):p.profile[k]])),
     })),
     alerts: [],
     actions: [],
@@ -444,8 +473,8 @@ export async function loadState(
       const [baseStats, comments, reviews] = await Promise.all([
         d.rpc("profile_read_stats", { member_id: me }),
         d
-          .from("chapter_comments")
-          .select("id,chapter,body,spoiler,created_at", { count: "exact" })
+          .from("manga_comment_list")
+          .select("id,book,chapter_id,external_label,chapter_label,page_id,page_position,root,body,spoiler,created_at", { count: "exact" })
           .eq("member", me)
           .eq("hidden", false)
           .eq("deleted", false)
@@ -616,9 +645,11 @@ export async function panels(
   const sources = await resolveSources(entries, (paths) =>
     pageStorage.sign(paths, 3600),
   );
-  return entries.map(({ width, height }, i) => ({
+  const {readerPageIdentity}=await import("./reader-discussion-ticket");
+  return entries.map(({ width, height, path }, i) => ({
     width,
     height,
     src: sources[i],
+    discussion:readerPageIdentity({member:user?.id,book,kind:"native",ref:cid,path,position:i+1}),
   }));
 }

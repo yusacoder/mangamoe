@@ -21,6 +21,10 @@ export type RecordRow = {
   username: string;
   role: string;
   source: string;
+  reader_label?:string;
+  reader_external?:string;
+  reader_page?:string;
+  reader_position?:number;
   member: string;
   avatar: string;
   banner: string;

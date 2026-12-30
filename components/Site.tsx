@@ -37,6 +37,7 @@ import {
 } from "@/lib/model";
 import { local, save, send } from "@/lib/client-data";
 import { artImage, coverSizes } from "@/lib/responsive-art";
+const ProjectReaders=dynamic(()=>import("./ReaderSocial").then(m=>m.ProjectReaders),{ssr:false});
 const Community = dynamic(() => import("./Community"), { loading: () => <p role="status">Yorumlar yükleniyor…</p> });
 const MangaReviews = dynamic(() => import("./CommunityFeedback").then(m=>m.MangaReviews), { ssr: false, loading: () => <p role="status">Değerlendirmeler yükleniyor…</p> });
 import detailStyles from "./MangaDetail.module.css";
@@ -569,6 +570,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                 </div>
               </div>
             </div>
+            {me && <ProjectReaders member={me.id} book={item.id} title={item.data.title} config={s.config}/>}
             {(item.data.description || item.data.synopsis) && <section className={detailStyles.about}><h2>Seri hakkında</h2><p>{item.data.description || item.data.synopsis}</p></section>}
             {(!!chapters.length || !panels?.length) && <section className={detailStyles.chapters}>
               <div className="head"><h2>Bölümler ({chapters.length})</h2><button onClick={()=>sort(!newest)} aria-label="Bölüm sırasını değiştir">{newest ? "Yeniden eskiye ↓" : "Eskiden yeniye ↑"}</button></div>

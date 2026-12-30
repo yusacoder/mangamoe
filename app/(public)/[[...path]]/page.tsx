@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
-import { settings, content, loadState, identity } from "@/lib/server";
+import { notFound, redirect } from "next/navigation";
+import { settings, content, loadState, identity, resolveProfileUsername } from "@/lib/server";
 import { routes, link, art } from "@/lib/model";
 import { adminData } from "@/lib/admin";
 import Site from "@/components/Site";
@@ -7,7 +7,7 @@ import Article from "@/components/Article";
 import PublicMaintenance from "@/components/PublicMaintenance";
 import {makeShellSnapshot} from "@/lib/shell-state";
 export const dynamic = "force-dynamic";
-type Props = { searchParams:Promise<{araclar?:string}>;params: Promise<{ path?: string[] }> };
+type Props = { searchParams:Promise<Record<string,string|string[]|undefined>>;params: Promise<{ path?: string[] }> };
 export async function generateMetadata({ params }: Props) {
   const { path = [] } = await params,
     [cfg, items] = await Promise.all([
@@ -71,12 +71,17 @@ export default async function Page({ params,searchParams }: Props) {
     return (
       <PublicMaintenance snapshot={makeShellSnapshot(s)}/>
     );
-  if (
-    ((page === "manga" || (page === "haberler" && id)) &&
-      !item) ||
-    (page === "profil" && id && !s.people.some((p) => p.username === id))
-  )
+  if (page === "profil" && id && !s.people.some(p => p.username === id)) {
+    const canonical = await resolveProfileUsername(id);
+    if(canonical && canonical !== id) {
+      const query = new URLSearchParams();
+      for(const [k,v] of Object.entries(await searchParams))
+        for(const value of Array.isArray(v) ? v : v === undefined ? [] : [v]) query.append(k,value);
+      redirect("/profil/" + encodeURIComponent(canonical) + (query.size ? "?" + query : ""));
+    }
     notFound();
+  }
+  if ((page === "manga" || (page === "haberler" && id)) && !item) notFound();
   const legacy=page==="yonetim" && actor.owner && (await searchParams).araclar==="1";
   const admin = page === "yonetim" && actor.verified ? legacy ? await adminData() : {} : null;
   return (

@@ -17,6 +17,8 @@ test("Apply the complete migration series to existing data without changing reco
   const snapshot=async()=>({members:(await db.query("select id,username,role,profile from members order by id")).rows,items:(await db.query("select id,kind,data,publish_at from items order by id")).rows,settings:(await db.query("select data from settings")).rows,storage:(await db.query("select bucket_id from storage.objects order by bucket_id")).rows,counts:(await db.query("select * from support_unanswered")).rows});
   const before=await snapshot();
   for(const file of migrations.filter(s=>s>="009"))await db.exec(readFileSync("supabase/migrations/"+file,"utf8"));
+  // The only intentional account-field migration changes the reserved founder display handle.
+  before.members=before.members.map(p=>({...p,username:p.username.toLowerCase()}));
   assert.deepEqual(await snapshot(),before);
   for(const role of ["anon","authenticated"]){
    await db.exec("set role "+role);

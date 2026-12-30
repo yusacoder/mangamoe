@@ -13,6 +13,7 @@ export type Panel = {
   width: number;
   height: number;
   text?: string;
+  discussion?: import("./reader-discussion").ReaderPageIdentity;
 };
 export type Item = {
   id: string;
@@ -82,7 +83,7 @@ export type State = {
   canModerate?: boolean;
   accountNotice?: string;
   shelf: Fields;
-  alerts: { id: string; body: string; seen: boolean; created_at?:string; event?:string; details?:{image?:string;button?:string;link?:string;ends?:string;type?:string}; reply?:{avatar?:string;preview?:string} }[];
+  alerts: { id: string; body: string; seen: boolean; created_at?:string; event?:string; details?:{image?:string;button?:string;link?:string;ends?:string;type?:string}; reply?:{avatar?:string;preview?:string;href?:string} }[];
   people: Person[];
   actions: Activity[];
   mal?: Fields[];
@@ -96,7 +97,13 @@ export type State = {
   };
   profileComments?: {
     id: string;
-    chapter: string;
+    chapter_id?: string;
+    external_label?:string;
+    chapter_label?:string;
+    page_id?:string;
+    page_position?:number;
+    book?:string;
+    root?:string;
     body: string;
     created_at: string;
     spoiler: boolean;

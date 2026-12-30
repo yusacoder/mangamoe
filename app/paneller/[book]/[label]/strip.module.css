@@ -48,7 +48,7 @@
   scroll-margin-top: 83px;
   min-height: 120px;
 }
-.reader img {
+.reader [data-panel] img {
   display: block;
   width: 100%;
   height: auto;
@@ -59,6 +59,12 @@
   flex-wrap: wrap;
   padding: 26px 12px 48px;
 }
-.reader p {
+.reader > p {
   padding: 42px 15px;
 }
+
+.bar button { flex:none;display:grid;place-items:center;width:40px;height:42px;background:transparent; }
+@media(min-width:1360px){.reader[data-discussion-shift=true] [data-panel]{transform:translateX(-210px)}}
+@media(max-width:480px){.bar{gap:6px;padding-inline:8px}.bar select{max-width:90px}.bar button{width:36px}}
+
+@media(max-width:520px){.bar{gap:5px;padding-inline:8px}.bar select{max-width:76px;padding:6px 2px;font-size:12px}.bar button{flex:none;min-width:32px}.bar strong{font-size:12px}}

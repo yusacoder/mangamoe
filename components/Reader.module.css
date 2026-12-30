@@ -26,3 +26,7 @@
 .reader :global(.readbottom input) { margin:0 2px; }
 }
 @media(prefers-reduced-motion:reduce) {.placeholder[role="status"] { animation:none; }}
+
+@media(min-width:1360px){.reader[data-discussion-shift=true] :global(.paper){transform:translateX(-210px)}}
+
+@media(max-width:380px){.reader :global(.readtop){gap:2px;padding-inline:6px}.reader :global(.readtop button),.reader :global(.readtop a){flex-basis:29px;width:29px;padding:2px}.reader :global(.readtop select){min-width:30px;padding-inline:2px}}

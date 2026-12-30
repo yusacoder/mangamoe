@@ -1,4 +1,4 @@
-import { freshSettings, identity, db, check } from "@/lib/server";
+import { freshSettings, identity, db, check, publicReaderConfig } from "@/lib/server";
 import { externalLinks } from "@/lib/content-engine/links";
 import { pageList } from "@/lib/content-engine/panels";
 import { download } from "@/lib/validate";
@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import Strip from "./Strip";
 import {signPanelProgress} from "@/lib/panel-progress-ticket";
+import {readerPageIdentity} from "@/lib/reader-discussion-ticket";
 export const metadata = {
   robots: { index: false, follow: false },
   title: "Bölüm oku · Manga Moe",
@@ -90,7 +91,9 @@ export default async function Panels({
       urls={urls}
       prev={path(i - 1)}
       next={path(i + 1)}
-      member={member} ticket={ticket} savedPage={savedPage} savedTime={savedTime} cutoff={cutoff} restart={(await searchParams).restart==="1"}
+      member={member} user={actor.user?{id:actor.user.id,username:actor.user.username,role:actor.user.role,profile:actor.user.profile,duties:actor.user.duties}:undefined}
+      pageIdentities={urls.map((url,index)=>readerPageIdentity({member,book,kind:"external",ref:label,source,path:url,position:index+1}))}
+      ticket={ticket} config={publicReaderConfig()} savedPage={savedPage} savedTime={savedTime} cutoff={cutoff} restart={(await searchParams).restart==="1"}
     />
   );
 }

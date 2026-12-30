@@ -40,7 +40,7 @@ export const defaultSupport:SupportConfig={version:2,enabled:true,email:supportE
   faq("login","Nasıl oturum açabilirim?","Profil ekranında oturum açma formuna e-posta ve şifreni gir. Giriş tamamlandığında profilinden kitaplığını ve diğer hesap özelliklerini yönetebilirsin.","/profil"),
   faq("google","Google ile nasıl giriş yapabilirim?","Google girişinin etkin olduğu ortamda Profil sayfasındaki Google ile Oturum Aç seçeneğini kullanabilirsin.","/profil"),
   faq("password","Şifremi unuttum, ne yapmalıyım?","Manga Moe'da otomatik şifre sıfırlama özelliği bulunmamaktadır. Destek ekibine ulaşabilirsin, ancak hesabının kurtarılacağı garanti edilmez. Şifreni veya doğrulama kodunu kimseyle paylaşma.",mail),
-  faq("username","Kullanıcı adımı nasıl değiştirebilirim?","Kullanıcı adını kendi başına değiştirebileceğin bir alan şu anda bulunmuyor. Değişiklik ihtiyacın varsa destek ekibine ulaş; talebin değerlendirilecektir.",mail),
+  faq("username","Kullanıcı adımı nasıl değiştirebilirim?","Profilindeki Profili düzenle bölümünde küçük harf, rakam ve alt çizgiden oluşan yeni kullanıcı adını kaydedebilirsin. 24 saatte bir değişiklik yapılabilir; önceki profil bağlantın korunur. Kurucu kullanıcı adı değiştirilemez.",mail),
   faq("logout","Hesabımdan nasıl çıkış yapabilirim?","Profilindeki hesap ve güvenlik seçeneklerini açıp Çıkış Yap düğmesini kullan.","/profil"),
   faq("account-trouble","Hesabımla ilgili bir sorun yaşıyorum.","E-posta adresinin doğru yazıldığını, bağlantını ve hata mesajını kontrol et. Sorun çözülemiyorsa destek ekibine yaz. Şifreni, doğrulama kodunu veya oturum anahtarını paylaşma.",mail),
  ]),

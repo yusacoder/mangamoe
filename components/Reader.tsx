@@ -13,7 +13,6 @@ import {
   Flag,
   ArrowLeft,
   X,
-  MessageSquare,
   RefreshCw,
   Share2,
 } from "lucide-react";
@@ -27,7 +26,9 @@ import {
 } from "@/lib/model";
 import { local, save, send } from "@/lib/client-data";
 import { accountMarker } from "@/lib/client-session";
-const ChapterComments=dynamic(()=>import("./CommunityFeedback").then(m=>m.ChapterComments),{ssr:false,loading:()=> <p role="status">Yorumlar yükleniyor…</p>});
+import {ReaderDiscussionButton} from "./ReaderDiscussion";
+const ReaderSocial=dynamic(()=>import("./ReaderSocial"),{ssr:false});
+const ReaderDiscussion=dynamic(()=>import("./ReaderDiscussion"),{ssr:false,loading:()=> <p role="status">Yorumlar yükleniyor…</p>});
 import styles from "./Reader.module.css";
 const modes = ["Dikey", "Tek sayfa", "Çift sayfa", "Webtoon"];
 export default function Reader({
@@ -59,13 +60,17 @@ export default function Reader({
     };
   const [opts, config] = useState(initial),
     [page, setPage] = useState(0),
+    [discussionPage,setDiscussionPage]=useState(0),
     [ready, setReady] = useState(false),
     [tools, show] = useState(true),
     [drawer, toggle] = useState(false),
     [zoom, magnify] = useState(1),
     [marked, mark] = useState<number[]>([]),
     [notice, msg] = useState(""),
-    [comments, discuss] = useState(false);
+    [comments, discuss] = useState(false),
+    [socialOpen,setSocialOpen]=useState(false);
+  const socialToolbar=useRef<HTMLDivElement>(null);
+  const socialChanged=useCallback((open:boolean)=>{setSocialOpen(open);if(open){toggle(false);discuss(false);}},[]);
   const area = useRef<HTMLDivElement>(null),
     gesture = useRef({ x: 0, y: 0, dist: 0, zoom: 1, multi: false }),
     tap = useRef(0),
@@ -181,6 +186,7 @@ export default function Reader({
         a = area.current;
       if (!a) return;
       setPage(i);
+      setDiscussionPage(i);
       record.current.page = i;
       record.current.offset = offset;
       const el = a.querySelector<HTMLElement>('[data-idx="' + i + '"]');
@@ -204,6 +210,14 @@ export default function Reader({
       mark(record.current.marks);
       setPage(record.current.page);
     }
+    const panelId=new URLSearchParams(window.location.search).get("panel");
+    if(panelId){
+      const target=pages.findIndex(x=>x.discussion?.id===panelId);
+      if(target>=0){record.current.page=target;record.current.offset=0;setPage(target);}
+      else msg("Bağlantıdaki sayfa bu sürümde bulunamadı.");
+    }
+    setDiscussionPage(record.current.page);
+    if(/^#yorum-[a-f0-9-]{36}/.test(location.hash))discuss(true);
     config((o) => ({ ...o, ...local("reader:" + book.data.format, {}) }));
     setReady(true);
     lastInteraction.current = performance.now();
@@ -211,7 +225,7 @@ export default function Reader({
       clearTimeout(timer.current);
       clearTimeout(tapTimer.current);
     };
-  }, [s, cid, book, last, pages.length]);
+  }, [s, cid, book, last, pages]);
   useLayoutEffect(() => {
     if (!ready) return;
     save("reader:" + book.data.format, opts);
@@ -229,7 +243,7 @@ export default function Reader({
     return () => clearTimeout(delay);
   },[ready,page,marked,persist]);
 
-  useEffect(()=>{readingPaused.current=drawer || comments;},[drawer,comments]);
+  useEffect(()=>{readingPaused.current=drawer || comments || socialOpen;},[drawer,comments,socialOpen]);
 
   // Observe only mounted reader panels; the tick inspects the small visible
   // set rather than iterating every loaded page on every touch or scroll.
@@ -315,6 +329,15 @@ export default function Reader({
     if (!vertical || !ready) return;
     const a = area.current!,
       y = a.scrollTop + 62;
+    const center=a.getBoundingClientRect().top+a.clientHeight/2;
+    let nearest:number|undefined, distance=Infinity;
+    for(const el of visiblePanels.current){
+      if(!el.isConnected)continue;
+      const rect=el.getBoundingClientRect();
+      const d=Math.max(rect.top-center,center-rect.bottom,0);
+      if(d<distance){distance=d;nearest=Number(el.dataset.idx);}
+    }
+    if(nearest!==undefined&&nearest>=0&&nearest<=last)setDiscussionPage(nearest);
     let best = 0;
     for (const el of a.querySelectorAll<HTMLElement>("[data-idx]")) {
       if (el.offsetTop <= y) best = Number(el.dataset.idx);
@@ -350,7 +373,7 @@ export default function Reader({
         show(true);
         discuss(false);
       }
-      if (drawer || comments) return;
+      if (drawer || comments || socialOpen) return;
       if (e.key.toLowerCase() === "f") full();
       const dir = (
         {
@@ -367,7 +390,7 @@ export default function Reader({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [opts.rtl, jump, page, step, full, drawer, comments]);
+  }, [opts.rtl, jump, page, step, full, drawer, comments,socialOpen]);
   const change = (part: Partial<typeof opts>) => config({ ...opts, ...part });
   const go = (n: number) => {
     const c = chapters[n];
@@ -386,7 +409,7 @@ export default function Reader({
     }
   }
   return (
-    <div className={"reader " + styles.reader} style={{ background: opts.color }}>
+    <div className={"reader " + styles.reader} style={{ background: opts.color }} data-discussion-shift={(comments||socialOpen)&&opts.width*zoom*(step===2?2:1)<=900}>
       <div
         className="canvas"
         ref={area}
@@ -454,7 +477,7 @@ export default function Reader({
       {!tools && <button aria-label="Okuma araçlarını göster" className={styles.restore} onClick={()=>show(true)}><Settings2 size={20}/></button>}
       {tools && (
         <>
-          <div className="readtop">
+          <div className="readtop" ref={socialToolbar}>
             <Link href={link(book)} prefetch={false} aria-label="Seriye dön">
               <ArrowLeft />
             </Link>
@@ -486,7 +509,7 @@ export default function Reader({
             >
               <Bookmark />
             </button>
-            <button aria-label="Bölüm yorumları" onClick={()=>{toggle(false);discuss(true)}}><MessageSquare size={20}/></button>
+            {s.online&&<ReaderDiscussionButton book={book.id} open={comments} onClick={()=>{toggle(false);discuss(v=>!v)}}/>}
             <button aria-label="Tam ekran" onClick={full}>
               <Maximize />
             </button>
@@ -634,12 +657,8 @@ export default function Reader({
           {!s.user && <small>Bildirim göndermek için oturum gerekli.</small>}
         </aside>
       )}
-      {comments && (
-        <aside className={"options "+styles.comments} aria-label="Bölüm yorumları">
-          <div className="head"><h2>Bölüm yorumları</h2><button aria-label="Yorumları kapat" onClick={() => discuss(false)}><X/></button></div>
-          {s.online&&<ChapterComments chapter={cid} user={s.user} />}
-        </aside>
-      )}
+      {s.online&&<ReaderSocial member={member} book={book.id} title={book.data.title} chapter={chapters[ci]?.variant||String(chapters[ci]?.num??"")} cid={cid} config={s.config} toolbarRef={socialToolbar} controlsVisible={tools} forceClose={comments||drawer} onOpenChange={socialChanged}/>}
+      {comments&&s.online&&<ReaderDiscussion book={book.id} chapter={{kind:"native",ref:cid,label:chapters[ci]?.variant||String(chapters[ci]?.num??"")}} pages={pages.map(p=>p.discussion)} index={vertical?discussionPage:page} user={s.user} canModerate={s.access.includes("moderasyon")} onClose={()=>discuss(false)} onJump={i=>jump(i)}/>}
       {notice && (
         <button onClick={() => msg("")} className="toast">
           {notice}

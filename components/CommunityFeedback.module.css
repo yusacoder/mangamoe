@@ -34,3 +34,82 @@
 .readerComposer .controls{gap:5px}.readerComposer .controls button{min-height:36px;font-size:12px}.newComments{padding:7px!important;color:#e9d5ff!important;background:#271741!important;font-size:12px!important;border-color:#7445b9!important}
 
 .commentRows>button {cursor:pointer;min-height:36px;border:1px solid #383838;background:#202020;color:inherit;padding:5px 12px;border-radius:8px}
+
+/* Comments are not editorial articles. The global article rule centers and
+   shrink-wraps posts and applies large image margins; contain that behavior
+   here so a lone short comment fills the same rail as the composer. */
+.section,.commentRows{width:100%;min-width:0}
+.commentRows{grid-template-columns:minmax(0,1fr);gap:0}
+.discussionCard,.card{width:100%;max-width:100%;margin:0;font:inherit;color:inherit;white-space:normal;text-align:start}
+.discussionCard .person img,.card .person img{margin:0}
+.discussionCard .person>a{flex:none;line-height:1}
+.discussionCard .person time{margin-top:2px;line-height:1.4}
+.discussionCard p{font:inherit;color:#d6d3df;line-height:1.6}
+
+/* The detail page uses a compact avatar rail with everything associated with
+   the post aligned under its author, to the right of the avatar. The reader
+   discussion stays in its own compact sheet layout. */
+.section:not(.readerSection) .discussionCard{
+  --comment-avatar:44px;
+  --comment-gutter:12px;
+  grid-template-columns:var(--comment-avatar) minmax(0,1fr);
+  column-gap:var(--comment-gutter);
+  row-gap:6px;
+  padding:16px 0 12px;
+}
+.section:not(.readerSection) .discussionCard > *{grid-column:2;min-width:0;max-width:100%}
+.section:not(.readerSection) .discussionCard > .person,
+.section:not(.readerSection) .discussionCard > .pinned{grid-column:1/-1}
+.section:not(.readerSection) .discussionCard > .person{
+  min-height:var(--comment-avatar);
+  gap:var(--comment-gutter);
+}
+.section:not(.readerSection) .discussionCard > .person .avatar,
+.section:not(.readerSection) .discussionCard > .person img{
+  width:var(--comment-avatar);height:var(--comment-avatar);
+}
+.section:not(.readerSection) .discussionCard > .stars{justify-self:start;line-height:1.25;font-size:1.05rem}
+.section:not(.readerSection) .discussionActions{position:relative;gap:4px 10px}
+.section:not(.readerSection) .discussionActions > button,
+.section:not(.readerSection) .menu summary{min-height:42px}
+.section:not(.readerSection) .discussionActions > button{padding-inline:0}
+.section:not(.readerSection) .menu{position:static}
+.section:not(.readerSection) .menu div{
+  top:100%;right:0;left:auto;
+  width:min(220px,100%);min-width:0;
+}
+.section:not(.readerSection) .menu div select{width:100%;min-width:0;max-width:100%}
+.section:not(.readerSection) .replyList{
+  margin:4px 0 0;padding-left:12px;gap:0;
+}
+.section:not(.readerSection) .replyList .discussionCard{
+  --comment-avatar:34px;
+  --comment-gutter:8px;
+  padding:12px 0 8px;
+}
+.section:not(.readerSection) .replyList .discussionCard:last-of-type{border-bottom:0}
+.section:not(.readerSection) .composer{padding:4px 0;gap:12px}
+.section:not(.readerSection) .composeFields .controls{justify-content:flex-end}
+.section:not(.readerSection) .composeFields .controls label{margin-right:auto}
+.section:not(.readerSection) .composeFields textarea{font-size:16px}
+.section:not(.readerSection) .commentRows > p,
+.section:not(.readerSection) > p{margin:8px 0;font-size:14px}
+.section:not(.readerSection) > .header{align-items:center}
+@media(max-width:600px){
+  .section:not(.readerSection) .discussionCard{
+    --comment-avatar:36px;
+    --comment-gutter:9px;
+    padding:12px 0 8px;
+  }
+  .section:not(.readerSection) .composer{gap:9px}
+  .section:not(.readerSection) .discussionActions{gap:2px 8px}
+  .section:not(.readerSection) .discussionActions > button{min-height:44px;font-size:13px}
+  .section:not(.readerSection) .menu summary{min-height:44px;min-width:32px}
+  .section:not(.readerSection) .replyList{padding-left:8px}
+  .section:not(.readerSection) .replyList .discussionCard{
+    --comment-avatar:28px;--comment-gutter:6px;
+  }
+  .section:not(.readerSection) .composeFields .controls{gap:4px 8px}
+  .section:not(.readerSection) .composeFields .controls label{margin-right:0}
+  .section:not(.readerSection) .composeFields .controls > button:last-child{margin-left:auto}
+}

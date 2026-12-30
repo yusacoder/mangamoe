@@ -1,5 +1,6 @@
 "use client";
 import Inbox from "./Inbox"
+import DesktopNavigation from "./DesktopNavigation"
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname,useRouter } from "next/navigation";
@@ -14,15 +15,15 @@ function NavLink({href,label,active,onClick}:{href:string;label:string;active?:b
   return href.startsWith("/")?<Link prefetch={false} href={href} className={active?"active":""} aria-current={active?"page":undefined} onClick={onClick}>{label}</Link>:<a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick}>{label}</a>;
 }
 export default function GlobalNavbar({config,snapshot,items,notify}:{config:ShellConfig;snapshot:ShellSnapshot;items:ShellSearchItem[];notify:(message:string)=>void}){
-  const [overlay,open]=useState<"menu"|"search"|"alerts"|"">(""),[q,query]=useState("");
+  const [overlay,open]=useState<"menu"|"search"|"alerts"|"">(""),[q,query]=useState(""),[exploreOpen,setExploreOpen]=useState(false);
   const pathname=usePathname()||"/",router=useRouter(),previous=useRef(pathname),trigger=useRef<HTMLElement|null>(null),dialog=useRef<HTMLDivElement>(null);
   const links=useMemo(()=>visibleShellLinks(config.navLinks,!!snapshot.member,snapshot.admin),[config.navLinks,snapshot.member,snapshot.admin]);
   const results=useMemo(()=>items.filter(item=>item.search.includes(fold(q))).slice(0,12),[items,q]);
   const logo=<Link prefetch={false} href="/" className="logo" aria-label="Manga Moe ana sayfa"><img src={art(config.navbarLogo||"/moe-logo.svg")} alt="MOE" width={110} height={42}/></Link>;
-  const close=()=>{open("");query("");trigger.current?.focus()};
-  const start=(type:"menu"|"search"|"alerts",target:HTMLElement)=>{trigger.current=target;open(type)};
+  const close=()=>{open("");query("");setExploreOpen(false);trigger.current?.focus()};
+  const start=(type:"menu"|"search"|"alerts",target:HTMLElement)=>{trigger.current=target;setExploreOpen(false);open(type)};
   useEffect(()=>{
-    if(previous.current!==pathname){previous.current=pathname;open("");query("")}
+    if(previous.current!==pathname){previous.current=pathname;open("");query("");setExploreOpen(false)}
   },[pathname]);
   useEffect(()=>{
     if(!overlay)return;
@@ -49,7 +50,7 @@ export default function GlobalNavbar({config,snapshot,items,notify}:{config:Shel
   const isActive=(href:string)=>href===pathname||href==="/mangalar"&&pathname.startsWith("/manga/");
   return <>
     <header className="moe-site-header global-navbar">
-      <div className="bar">{logo}<nav aria-label="Ana gezinme">{links.map(link=><NavLink key={link.id} href={link.href} label={link.label} active={isActive(link.href)}/>)}{random}</nav>
+      <div className="bar">{logo}<DesktopNavigation links={links} configuredLinks={config.navLinks} admin={snapshot.admin} pathname={pathname} open={exploreOpen} onOpenChange={setExploreOpen} random={random}/>
         <div className="tools">
           <button aria-label="Ara" onClick={e=>start("search",e.currentTarget)}><Search/></button>
           <Link prefetch={false} aria-label="Bildirimler" href="/bildirimler" onClick={e=>{if(snapshot.member&&window.innerWidth>=900&&!e.metaKey&&!e.ctrlKey){e.preventDefault();start("alerts",e.currentTarget)}}}><Bell/>{snapshot.alerts.some(x=>!x.seen)&&<b className="countDot">{snapshot.alerts.filter(x=>!x.seen).length}</b>}</Link>

@@ -1,6 +1,7 @@
 "use client";
 import {StaffBadge} from "./StaffBadge";
 import Inbox from "./Inbox"
+import Leaderboard from "./Leaderboard";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {publicProfileLinks} from "@/lib/public-profile-links";
@@ -136,22 +137,7 @@ export default function Account({
         )}
       </>
     );
-  if (page === "liderler")
-    return (
-      <>
-        {s.people
-          .filter((x) => x.profile.points)
-          .sort((a, b) => +b.profile.points - +a.profile.points)
-          .map((x, i) => (
-            <p key={x.id}>
-              {i + 1}. {x.username} · {x.profile.points} bölüm
-            </p>
-          ))}
-        {!s.people.some((x) => x.profile.points) && (
-          <p>Henüz sıralama için yeterli okuma verisi yok.</p>
-        )}
-      </>
-    );
+  if (page === "liderler") return <Leaderboard people={s.people}/>;
   if (!s.config)
     return (
       <div className="panel">

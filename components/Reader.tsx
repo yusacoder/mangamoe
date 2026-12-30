@@ -273,9 +273,8 @@ export default function Reader({
       }
       if(!visible.length || elapsed<0.75)return;
       observed.current=true;
-      const center=window.innerHeight/2;
-      const candidates=[...visiblePanels.current].filter(el=>visible.includes(Number(el.dataset.idx)));
-      if(vertical&&candidates.length){const nearest=candidates.reduce((a,b)=>Math.abs(a.getBoundingClientRect().top+a.getBoundingClientRect().height/2-center)<=Math.abs(b.getBoundingClientRect().top+b.getBoundingClientRect().height/2-center)?a:b);const idx=Number(nearest.dataset.idx);record.current.page=idx;setPage(idx);}
+      // Keep the scroll anchor paired with its offset. The observer counts
+      // visible loaded panels without changing the saved viewport position.
       record.current.totalPages=pages.length;
       record.current.hidden=false;
       const a=analytics.current;
@@ -311,7 +310,7 @@ export default function Reader({
       window.removeEventListener("pagehide",exit);
       exit();
     };
-  },[ready,persist,flushEngagement,last,pages.length,vertical]);
+  },[ready,persist,flushEngagement,last,pages.length]);
   function scroll() {
     if (!vertical || !ready) return;
     const a = area.current!,
@@ -323,7 +322,7 @@ export default function Reader({
     }
     if (a.scrollTop + a.clientHeight >= a.scrollHeight - 2) best = last;
     const el = a.querySelector<HTMLElement>('[data-idx="' + best + '"]')!;
-    if(!el?.querySelector('[data-page-loaded="true"]'))return;
+    if(!el || (member&&!el.querySelector('[data-page-loaded="true"]')))return;
     record.current.offset = Math.max(
       0,
       Math.min(1, (y - el.offsetTop) / el.offsetHeight),

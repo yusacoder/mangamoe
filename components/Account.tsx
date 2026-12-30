@@ -2,6 +2,10 @@
 import {StaffBadge} from "./StaffBadge";
 import Inbox from "./Inbox"
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import {publicProfileLinks} from "@/lib/public-profile-links";
+const SocialPrivacy=dynamic(()=>import("./SocialPrivacy"),{ssr:false,loading:()=> <p role="status">Gizlilik ayarları yükleniyor…</p>});
+const ProfileReaderStatus=dynamic(()=>import("./ReaderSocial").then(m=>m.ProfileReaderStatus),{ssr:false});
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { browser, send, clearPrivateClientState } from "@/lib/client";
@@ -28,6 +32,7 @@ import {
 import profileStyles from "./Profile.module.css";
 import ProfileImageEditor from "./ProfileImageEditor";
 import { profileImageVariant } from "@/lib/profile-media";
+import { normalizeUsername, USERNAME_PATTERN } from "@/lib/username";
 import styles from "./Account.module.css";
 export default function Account({
   s,
@@ -54,6 +59,7 @@ export default function Account({
     "edit",
     "mal",
     "security",
+    "social",
   ] as const;
   type ProfileTab = (typeof validTabs)[number];
   const [signup, toggle] = useState(query.get("kayit") === "1"),
@@ -159,7 +165,7 @@ export default function Account({
   const auth = () => browser(s.config!).auth;
   if (page === "bildirimler")
     return me ? (
-<Inbox key={me.id} member={me.id} alerts={s.alerts}/>
+<Inbox key={me.id} member={me.id} alerts={s.alerts} config={s.config} socialSelected={requestedTab==="social"}/>
     ) : (
       <Link href="/profil">Oturum aç</Link>
     );
@@ -196,7 +202,7 @@ export default function Account({
                   ? await auth().signUp({
                       ...credentials,
                       options: {
-                        data: { username: String(data.get("username")).trim() },
+                        data: { username: normalizeUsername(String(data.get("username"))) },
                         emailRedirectTo: new URL(
                           "/auth/callback",
                           window.location.origin,
@@ -235,7 +241,10 @@ export default function Account({
                   required
                   autoComplete="username"
                   placeholder="Kullanıcı adın"
-                  pattern="[A-Za-z0-9_]{3,30}"
+                  pattern={USERNAME_PATTERN}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  onChange={e => { e.currentTarget.value = normalizeUsername(e.currentTarget.value); }}
                   minLength={3}
                   maxLength={30}
                 />
@@ -414,6 +423,7 @@ export default function Account({
     { id: "edit", label: "Profili düzenle", icon: Edit3 },
     { id: "mal", label: "MyAnimeList", icon: Link2 },
     { id: "security", label: "Güvenlik", icon: ShieldCheck },
+    { id: "social", label: "Gizlilik ve Etkileşim", icon: LockKeyhole },
   ] as const;
   return (
     <div className={profileStyles.profilePage}>
@@ -468,7 +478,7 @@ export default function Account({
             )}
             {p.bio && <p className={profileStyles.bio}>{p.bio}</p>}
             <div className={profileStyles.socialLinks}>
-              {split(p.social)
+              {split(publicProfileLinks(p.social))
                 .filter((u) => safeUrl(u))
                 .map((u) => (
                   <a key={u} href={safeUrl(u)} rel="noreferrer" title={u}>
@@ -527,6 +537,7 @@ export default function Account({
           </div>
         </div>
       </section>
+      {!own && me && <ProfileReaderStatus member={me.id} target={member.id} config={s.config}/>}
       {own && me && (
         <>
           <nav
@@ -545,6 +556,7 @@ export default function Account({
               </button>
             ))}
           </nav>
+          {profileTab==="social"&&<div className={profileStyles.tabContent}><SocialPrivacy member={me.id}/><Link className="btn ghost" href="/bildirimler?sekme=social">Tanışma İstekleri</Link></div>}
           <div
             hidden={profileTab !== "overview"}
             className={profileStyles.tabContent}
@@ -793,17 +805,20 @@ export default function Account({
               {s.profileComments?.length ? (
                 <div className={profileStyles.activityList}>
                   {s.profileComments.map((x) => {
-                    const c = s.chapters.find((c) => c.id === x.chapter),
-                      item = c && s.items.find((i) => i.id === c.book);
+                    const c = s.chapters.find((c) => c.id === x.chapter_id),
+                      bookId=x.book||c?.book,
+                      item = s.items.find((i) => i.id === bookId);
+                    const path=bookId?(x.chapter_id?read(bookId,x.chapter_id):x.external_label?"/paneller/"+bookId+"/"+x.external_label:"/manga/"+bookId):undefined;
+                    const href=path?path+(x.page_id?"?panel="+encodeURIComponent(x.page_id):"")+"#yorum-"+(x.root?x.root+"-"+x.id:x.id):undefined;
                     return (
                       <article key={x.id}>
                         <div>
-                          {c && item ? (
-                            <Link href={read(item.id, c.id)}>
-                              {item.data.title} · Bölüm {c.num}
+                          {href && item ? (
+                            <Link href={href} prefetch={false}>
+                              {item.data.title}{x.chapter_label||c?" · Bölüm "+(x.chapter_label||c?.variant||c?.num):""}{x.page_position?" · Sayfa "+x.page_position:""}
                             </Link>
                           ) : (
-                            <span>Bölüm yorumu</span>
+                            <span>Yorum</span>
                           )}
                           <small>
                             {new Date(x.created_at).toLocaleDateString("tr-TR")}
@@ -892,6 +907,38 @@ export default function Account({
               </header>
               <form
                 className={profileStyles.editor}
+                key={member.username}
+                onSubmit={async e => {
+                  e.preventDefault();
+                  if (busy || !me || me.role === "Kurucu") return;
+                  const name = normalizeUsername(String(new FormData(e.currentTarget).get("username") || ""));
+                  if (name === me.username) return;
+                  setBusy(true);
+                  try {
+                    await send("rename", { username: name, expectedMember: me.id }, "username");
+                    notify("Kullanıcı adın güncellendi. Eski profil bağlantın korunuyor.");
+                    if (id) router.replace("/profil/" + name + "?sekme=edit");
+                    router.refresh();
+                  } catch (error) {
+                    notify(error instanceof Error ? error.message : "Kullanıcı adı güncellenemedi.");
+                  } finally { setBusy(false); }
+                }}
+              >
+                <div>
+                  <label>
+                    Kullanıcı adı
+                    <input name="username" defaultValue={member.username} required
+                      autoComplete="username" autoCapitalize="none" spellCheck={false}
+                      minLength={3} maxLength={30} pattern={USERNAME_PATTERN}
+                      disabled={me?.role === "Kurucu" || busy}
+                      onChange={e => { e.currentTarget.value = normalizeUsername(e.currentTarget.value); }}/>
+                  </label>
+                  <small>{me?.role === "Kurucu" ? "Kurucu kullanıcı adı korunur." : "Yalnızca küçük harf, rakam ve alt çizgi. 24 saatte bir değiştirilebilir."}</small>
+                </div>
+                {me?.role !== "Kurucu" && <button className={profileStyles.actionPrimary} disabled={busy}>Kullanıcı adını kaydet</button>}
+              </form>
+              <form
+                className={profileStyles.editor}
                 onSubmit={(e) => {
                   e.preventDefault();
                   run("profile", {
@@ -915,7 +962,7 @@ export default function Account({
                     <textarea name="bio" defaultValue={p.bio} />
                   </label>
                   <label>
-                    Sosyal bağlantılar (virgülle ayır)
+                    Herkese açık diğer bağlantılar (virgülle ayır; Instagram ve Discord gizlidir)
                     <input name="social" defaultValue={p.social} />
                   </label>
                 </div>

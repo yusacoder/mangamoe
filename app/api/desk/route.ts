@@ -13,6 +13,7 @@ import {
 import ipaddr from "ipaddr.js";
 import { resolveSources } from "@/lib/sources";
 import { pageStorage } from "@/lib/storage";
+import { normalizeUsername } from "@/lib/username";
 const id = z.uuid(),
   reason = z.string().trim().min(1).max(1000),
   text = z.string().trim().max(300);
@@ -252,10 +253,15 @@ export const POST = post(async (v) => {
     if (error) return { problem: "Hesap silinemedi." };
     return { id: p.id };
   }
+  const handleSearch = typeof v.search === "string" ? normalizeUsername(v.search.trim().replace(/^@/,"")) : "";
+  // Canonicalize username queries, but don't alter email, UUID or general
+  // text queries when searching the other administrative sections.
+  const payload = read && ["staff","lookup","users","history","mutes"].includes(op) && /^[a-z0-9_]{1,30}$/.test(handleSearch)
+    ? { ...(parsed.data as Record<string,unknown>), search: handleSearch } : parsed.data;
   const { data, error } = await d.rpc(read ? "desk_read" : "desk_write", {
     a: user.id,
     [read ? "section" : "op"]: op,
-    p: parsed.data,
+    p: payload,
   });
   if (error) {
     if (!read) await log(problems[error.message] || "İşlem uygulanamadı");

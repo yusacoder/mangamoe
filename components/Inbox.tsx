@@ -1,6 +1,8 @@
 "use client";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+const SocialInbox=dynamic(()=>import("./SocialInbox"),{ssr:false,loading:()=> <p role="status">Tanışma istekleri yükleniyor…</p>});
 import { useState, useEffect } from "react";
 import {
   Bell,
@@ -15,7 +17,9 @@ import { send, local, save } from "@/lib/client-data";
 import { art, type State } from "@/lib/model";
 type Alert = State["alerts"][number];
 function group(a: Alert) {
-  if (a.event?.startsWith("manga-reply:")) return "Yorumlar";
+  if (a.event?.startsWith("social:")) return "Tanışma İstekleri";
+  if (a.event==="username-lowercase-20261230") return "Hesap";
+  if (/^manga-(?:reply|mention|like):/.test(a.event||"")) return "Yorumlar";
   if (a.event?.startsWith("request:") || /taleb|talep/i.test(a.body))
     return "Talepler";
   if (/bölüm/i.test(a.body)) return "Bölümler";
@@ -25,6 +29,7 @@ function group(a: Alert) {
   return "Duyurular";
 }
 const icons = {
+  "Tanışma İstekleri": UserRound,
   Talepler: Heart,
   Bölümler: BookOpen,
   Yorumlar: MessageCircle,
@@ -36,18 +41,23 @@ export default function Inbox({
   alerts,
   member,
   mini = false,
+  config,
+  socialSelected = false,
 }: {
   alerts: Alert[];
   member: string;
   mini?: boolean;
+  config?: {url:string;key:string};
+  socialSelected?: boolean;
 }) {
   const key = "inbox:" + member;
   const [unread, toggle] = useState(false),
-    [category, choose] = useState(""),
+    [category, choose] = useState(socialSelected ? "Tanışma İstekleri" : ""),
     [muted, mute] = useState<string[]>(() => local(key, [])),
     [busy, lock] = useState(false),
     [error, warn] = useState("");
   const router = useRouter();
+  useEffect(()=>{if(socialSelected)choose("Tanışma İstekleri")},[socialSelected]);
   async function act(id?: string, erase = false) {
     lock(true);
     warn("");
@@ -88,6 +98,7 @@ export default function Inbox({
           <div className="row">
             <select
               aria-label="Bildirim türü"
+              value={category}
               onChange={(e) => choose(e.target.value)}
             >
               <option value="">Tümü</option>
@@ -126,13 +137,14 @@ export default function Inbox({
         </>
       )}
       {error}
+      {!mini && category==="Tanışma İstekleri" && <SocialInbox member={member} config={config}/>}
       <div aria-live="polite">
         {!rows.length && "Gösterilecek bildirim yok."}
         {rows.slice(0, mini ? 5 : 80).map((a) => {
           const c = group(a),
             Icon = icons[c],
             url =
-              a.details ? "" : a.event?.startsWith("staff:")?"/profil":a.event?.match(/^manga-reply:[a-z0-9-]+:[a-f0-9-]{36}:[a-f0-9-]{36}$/) ? "/manga/"+a.event.split(":")[1]+"#yorum-"+a.event.split(":").slice(2).join("-") : c === "Talepler"
+              a.event?.startsWith("social:") ? "/bildirimler?sekme=social" : a.reply?.href || (a.details ? "" : a.event?.startsWith("staff:")?"/profil":/^manga-(?:reply|mention|like):/.test(a.event||"") ? "" : c === "Talepler"
                 ? "/talepler" +
                   (a.event?.startsWith("request:")
                     ? "#" + a.event.split(":")[1]
@@ -141,7 +153,7 @@ export default function Inbox({
                   ? a.event?.match(/^chapter:[a-f0-9-]{36}:[a-z0-9-]+$/) ? "/oku/"+a.event.split(":")[2]+"/"+a.event.split(":")[1] : "/yeni-bolumler"
                   : c === "Hesap"
                     ? "/profil"
-                    : "";
+                    : "");
           return (
             <div className="alertRow" data-new={!a.seen} key={a.id}>
               {a.reply?.avatar?<img src={art(a.reply.avatar)} className="alert-avatar" alt="" width={36} height={36} loading="lazy"/>:<Icon size={19} />}

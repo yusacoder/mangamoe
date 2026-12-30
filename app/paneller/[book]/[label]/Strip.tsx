@@ -1,9 +1,15 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import {accountMarker} from "@/lib/client-session";
 import styles from "./strip.module.css";
+import dynamic from "next/dynamic";
+import {ReaderDiscussionButton} from "@/components/ReaderDiscussion";
+import type {Person} from "@/lib/model";
+import type {ReaderPageIdentity} from "@/lib/reader-discussion";
+const ReaderSocial=dynamic(()=>import("@/components/ReaderSocial"),{ssr:false});
+const ReaderDiscussion=dynamic(()=>import("@/components/ReaderDiscussion"),{ssr:false,loading:()=> <p role="status">Yorumlar yükleniyor…</p>});
 function Panel({ url, n, eager }: { url: string; n: number; eager:boolean }) {
   const [failed, fail] = useState(false);
   if (failed)
@@ -23,14 +29,17 @@ function Panel({ url, n, eager }: { url: string; n: number; eager:boolean }) {
 }
 type Pending={page:number;time:number;pending:boolean};
 export default function Strip({
-  title, book, label, urls, prev, next, member, ticket, savedPage=0,savedTime=0,cutoff=0,restart=false,
+  title, book, label, urls, prev, next, member, user, pageIdentities, ticket, config, savedPage=0,savedTime=0,cutoff=0,restart=false,
 }: {
   title: string; book: string; label: string; urls: string[]; prev: string; next: string;
-  member?:string; ticket?:string; savedPage?:number; savedTime?:number; cutoff?:number; restart?:boolean;
+  member?:string; user?:Person; config?:{url:string;key:string}; pageIdentities:ReaderPageIdentity[]; ticket?:string; savedPage?:number; savedTime?:number; cutoff?:number; restart?:boolean;
 }) {
   const [page, set] = useState(Math.max(1,Math.min(urls.length,savedPage+1)));
   const [priority, setPriority]=useState(page);
   const [status,setStatus]=useState("");
+  const [comments,discuss]=useState(false),[socialOpen,setSocialOpen]=useState(false);
+  const socialToolbar=useRef<HTMLDivElement>(null);
+  const socialChanged=useCallback((open:boolean)=>{setSocialOpen(open);if(open)discuss(false);},[]);
   const root=useRef<HTMLElement>(null);
   const jump=useRef<(page:number)=>void>(()=>{});
   // Never use the old account-agnostic key for a signed-in account.
@@ -45,6 +54,13 @@ export default function Strip({
       const pending=readPending();
       if(pending?.pending&&Number.isInteger(pending.page)&&pending.time>Math.max(savedTime,cutoff))target=pending.page;
     }else if(!member&&!restart){try{target=Number(localStorage.getItem(key)||1)-1}catch{}}
+    const panelId=new URLSearchParams(location.search).get("panel");
+    if(panelId){
+      const explicit=pageIdentities.findIndex(p=>p.id===panelId);
+      if(explicit>=0)target=explicit;
+      else setStatus("Bağlantıdaki sayfa bu sürümde bulunamadı.");
+    }
+    if(/^#yorum-[a-f0-9-]{36}/.test(location.hash))discuss(true);
     target=Math.max(0,Math.min(nodes.length-1,Number.isFinite(target)?target:0));
     setPriority(target+1);set(target+1);
     let current:Pending|null=null, sent=0, busy=false;
@@ -118,10 +134,10 @@ export default function Strip({
       document.removeEventListener("visibilitychange",onVisibility);window.removeEventListener("pagehide",exit);window.removeEventListener("online",online);
       visible.clear();
     };
-  }, [key, urls,member,ticket,savedPage,savedTime,cutoff,restart]);
+  }, [key, urls,member,ticket,savedPage,savedTime,cutoff,restart,pageIdentities]);
   return (
-    <main ref={root} className={styles.reader}>
-      <div className={styles.bar}>
+    <main ref={root} className={styles.reader} data-discussion-shift={comments||socialOpen}>
+      <div className={styles.bar} ref={socialToolbar}>
         <Link prefetch={false} href={"/manga/" + book} aria-label="Seriye dön"><ArrowLeft /></Link>
         <div><strong>{title}</strong><small>Bölüm {label}</small>{status&&<small role="status">{status}</small>}</div>
         {!!urls.length && (
@@ -129,6 +145,7 @@ export default function Strip({
             {urls.map((_, i) => (<option key={i} value={i + 1}>{i + 1} / {urls.length}</option>))}
           </select>
         )}
+        {!!urls.length&&<ReaderDiscussionButton book={book} open={comments} onClick={()=>discuss(v=>!v)}/>}
       </div>
       {!urls.length && (<p>Bu bölümün tam sayfa listesi alınamadı.{" "}<button className="chip" onClick={() => location.reload()}>Yeniden dene</button></p>)}
       {urls.map((url, i) => (
@@ -140,6 +157,8 @@ export default function Strip({
         {prev && (<Link prefetch={false} className="btn ghost" href={prev}><ChevronLeft /> Önceki bölüm</Link>)}
         {next && (<Link prefetch={false} className="btn" href={next}>Sonraki bölüm <ChevronRight /></Link>)}
       </div>
+      {!!urls.length&&<ReaderSocial member={member} book={book} title={title} chapter={label} ticket={ticket} config={config} toolbarRef={socialToolbar} forceClose={comments} onOpenChange={socialChanged}/>}
+      {comments&&!!urls.length&&<ReaderDiscussion book={book} chapter={{kind:"external",ref:label,label}} pages={pageIdentities} index={page-1} user={user} onClose={()=>discuss(false)} onJump={i=>jump.current(i+1)}/>}
     </main>
   );
 }

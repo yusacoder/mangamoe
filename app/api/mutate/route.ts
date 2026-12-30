@@ -1,6 +1,7 @@
 import { canonical, same, stages, formats, unpack } from "@/lib/requests";
 import { lookupManga } from "@/lib/manga-lookup";
 import { z } from "zod";
+import { normalizeUsername, validUsername } from "@/lib/username";
 import { requireExpectedMember } from "@/lib/expected-member";
 import { parseAlgorithm } from "@/lib/algorithm";
 import { invalidatePublic, publicTags } from "@/lib/public-cache";
@@ -395,10 +396,8 @@ export const POST = post(async (v) => {
               .single(),
           ).member,
         );
-      const names = Array.from(body.matchAll(/@(\w+)/g), (m) => m[1]).slice(
-        0,
-        4,
-      );
+      const names = [...new Set(Array.from(body.matchAll(/@([\p{L}\p{N}\p{M}_]+)/gu),
+        m => normalizeUsername(m[1])).filter(validUsername))].slice(0,4);
       if (names.length)
         for (const p of check(
           await d.from("members").select("id").in("username", names),

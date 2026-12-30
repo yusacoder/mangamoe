@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Heart, MessageCircle, MoreHorizontal, Pin, Star } from "lucide-react";
 import { art, type Person } from "@/lib/model";
+import type { CommentAnchor } from "@/lib/reader-discussion";
 import styles from "./CommunityFeedback.module.css";
 type Row = {
   id: string;
@@ -21,7 +22,34 @@ type Row = {
   likes: number;
   replies: number;
   reacted: boolean;
+  source?: "native" | "legacy";
+  chapter_id?: string;
+  external_label?: string;
+  chapter_label?: string;
+  page_id?: string;
+  page_position?: number;
+  futureSpoiler?: boolean;
 };
+type ReaderContext = {anchor:CommentAnchor;pagePositions:Record<string,number>;onCount?:(n:number)=>void;onNavigate?:(pageId:string)=>void};
+function anchorLabel(a?:CommentAnchor){
+  if(!a||a.scope==="all")return "Manga geneli";
+  const label="Bölüm "+(a.chapter?.label||"");
+  return a.scope==="page"?label+" · Sayfa "+a.position:label;
+}
+function relative(value:string){
+  const seconds=(Date.parse(value)-Date.now())/1000;
+  const f=new Intl.RelativeTimeFormat("tr",{numeric:"auto"});
+  if(!Number.isFinite(seconds))return "";
+  const n=Math.abs(seconds);
+  if(n<60)return f.format(Math.round(seconds),"second");
+  if(n<3600)return f.format(Math.round(seconds/60),"minute");
+  if(n<86400)return f.format(Math.round(seconds/3600),"hour");
+  if(n<86400*30)return f.format(Math.round(seconds/86400),"day");
+  return new Date(value).toLocaleDateString("tr-TR");
+}
+function CommentText({body}:{body:string}){
+  return <>{body.split(/(@[\p{L}\p{N}_]{1,40})/gu).map((part,i)=>/^@[\p{L}\p{N}_]{1,40}$/u.test(part)?<Link key={i} prefetch={false} href={"/profil/"+encodeURIComponent(part.slice(1).toLowerCase())}>{part}</Link>:part)}</>;
+}
 type Result = {
   rows: Row[];
   more: boolean;
@@ -78,17 +106,20 @@ function Composer({
   placeholder,
   onSend,
   onCancel,
+  anchor,
 }: {
   user: Person;
   initial?: string;
   initialSpoiler?: boolean;
   placeholder: string;
-  onSend: (body: string, spoiler: boolean, id: string) => Promise<boolean>;
+  onSend: (body: string, spoiler: boolean, id: string, anchor?:CommentAnchor) => Promise<boolean>;
+  anchor?:CommentAnchor;
   onCancel?: () => void;
 }) {
   const [body, setBody] = useState(initial),
     [spoiler, setSpoiler] = useState(initialSpoiler),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [draftAnchor,setDraftAnchor]=useState<CommentAnchor>();
   const pending = useRef(false),
     id = useRef("");
   async function submit() {
@@ -96,9 +127,10 @@ function Composer({
     pending.current = true;
     setBusy(true);
     try {
-      if (await onSend(body, spoiler, (id.current ||= crypto.randomUUID()))) {
+      if (await onSend(body, spoiler, (id.current ||= crypto.randomUUID()),draftAnchor||anchor)) {
         setBody("");
         setSpoiler(false);
+        setDraftAnchor(undefined);
         id.current = "";
       }
     } finally {
@@ -118,6 +150,7 @@ function Composer({
         <Avatar person={user} />
       </div>
       <div className={styles.composeFields}>
+        {anchor&&<small aria-live="polite">Yorum hedefi: {anchorLabel(draftAnchor||anchor)}</small>}
         <textarea
           aria-label={placeholder}
           placeholder={placeholder}
@@ -126,7 +159,10 @@ function Composer({
           maxLength={2500}
           rows={2}
           onChange={(e) => {
-            setBody(e.target.value);
+            const next=e.target.value;
+            if(!next.trim())setDraftAnchor(undefined);
+            else if(!body.trim()&&anchor)setDraftAnchor(anchor);
+            setBody(next);
             id.current = "";
           }}
           onKeyDown={(e) => {
@@ -163,10 +199,12 @@ export default function MangaDiscussion({
   book,
   user,
   canModerate,
+  reader,
 }: {
   book: string;
   user?: Person | null;
   canModerate?: boolean;
+  reader?:ReaderContext;
 }) {
   const [focus, setFocus] = useState<{ root: string; answer?: string } | null>(
     null,
@@ -185,6 +223,7 @@ export default function MangaDiscussion({
       user={user}
       focus={focus}
       canModerate={canModerate}
+      reader={reader}
     />
   );
 }
@@ -195,6 +234,7 @@ function Discussion({
   focus,
   onPosted,
   canModerate,
+  reader,
 }: {
   book: string;
   user?: Person | null;
@@ -202,6 +242,7 @@ function Discussion({
   focus?: { root: string; answer?: string } | null;
   onPosted?: () => void;
   canModerate?: boolean;
+  reader?:ReaderContext;
 }) {
   const [data, setData] = useState<Result>({ rows: [], more: false }),
     [page, setPage] = useState(0),
@@ -214,9 +255,16 @@ function Discussion({
     [edit, setEdit] = useState<string>(),
     [expanded, setExpanded] = useState<Set<string>>(new Set()),
     [ratingBusy, setRatingBusy] = useState(false),
-    [threadRefresh, setThreadRefresh] = useState<Record<string, number>>({});
+    [threadRefresh, setThreadRefresh] = useState<Record<string, number>>({}),
+    [newCount,setNewCount]=useState(0);
+  const anchor=reader?.anchor;
+  const scope=anchor?.scope||"all", chapterKind=anchor?.chapter?.kind, chapterRef=anchor?.chapter?.ref, activePageId=scope==="page"?anchor?.page?.id:undefined;
+  const filterKey=[scope,chapterKind,chapterRef,activePageId].join(":");
+  const lastFilter=useRef(filterKey);
+  const onCount=reader?.onCount,readerMode=!!reader;
   const refresh = useCallback(() => {
     setPage(0);
+    setNewCount(0);
     reload((n) => n + 1);
   }, []);
   const focusId = root ? focus?.answer : focus?.root;
@@ -224,6 +272,13 @@ function Discussion({
   useEffect(() => {
     const controller = new AbortController();
     let live = true;
+    if(lastFilter.current!==filterKey){
+      lastFilter.current=filterKey;
+      setData({rows:[],more:false});
+      setNewCount(0);
+      setOpen(new Set());setReply(undefined);setEdit(undefined);
+      if(page!==0){setPage(0);return;}
+    }
     setLoading(true);
     setError("");
     const q = new URLSearchParams({
@@ -232,10 +287,14 @@ function Discussion({
       page: String(page),
       ...(root ? { root } : {}),
       ...(focusId ? { focus: focusId } : {}),
+      scope,
+      ...(chapterKind&&chapterRef?{chapterKind,chapterRef}:{}),
+      ...(activePageId?{pageId:activePageId}:{}),
     });
     api("/api/discussion?" + q, undefined, controller.signal)
       .then((x: Result) => {
         if (!live) return;
+        if(!root&&typeof x.count==="number")onCount?.(x.count);
         setData((old) => ({
           ...x,
           rows:
@@ -257,7 +316,22 @@ function Discussion({
       live = false;
       controller.abort();
     };
-  }, [book, root, page, sort, version, focusId]);
+  }, [book, root, page, sort, version, focusId,filterKey,scope,chapterKind,chapterRef,activePageId,onCount]);
+  // Refresh only the count while the open reader discussion is visible. No
+  // polling while the sheet is closed and no automatic scroll or row replacement.
+  useEffect(()=>{
+    if(!readerMode||root||loading)return;
+    const controller=new AbortController();
+    const poll=()=>{
+      if(document.visibilityState!=="visible")return;
+      const q=new URLSearchParams({book,scope,countOnly:"1",...(chapterKind&&chapterRef?{chapterKind,chapterRef}:{}),...(activePageId?{pageId:activePageId}:{})});
+      api("/api/discussion?"+q,undefined,controller.signal).then((v:{count:number})=>{
+        if(!controller.signal.aborted)setNewCount(Math.max(0,v.count-(data.count||0)));
+      }).catch(()=>{});
+    };
+    const timer=window.setInterval(poll,18000);
+    return()=>{clearInterval(timer);controller.abort()};
+  },[readerMode,root,loading,book,scope,chapterKind,chapterRef,activePageId,data.count]);
   useEffect(() => {
     if (
       !root &&
@@ -297,10 +371,11 @@ function Discussion({
     spoiler: boolean,
     id: string,
     parent?: string,
+    target?:CommentAnchor,
   ) {
     const ok = await act(
       "save",
-      { body, spoiler, id, parent },
+      { body, spoiler, id, parent,scope:target?.scope||"all",chapterKind:target?.chapter?.kind,chapterRef:target?.chapter?.ref,pageTicket:target?.scope==="page"?target.page?.ticket:undefined },
       !parent || !!root,
     );
     if (ok) {
@@ -334,14 +409,21 @@ function Discussion({
         rows: d.rows.map((r) => (r.id === row.id ? row : r)),
       }));
   }
+  function readerPath(row:Row){
+    const path=row.chapter_id?"/oku/"+book+"/"+row.chapter_id:row.external_label?"/paneller/"+book+"/"+row.external_label:"/manga/"+book;
+    return path+(row.page_id?"?panel="+encodeURIComponent(row.page_id):"");
+  }
   function linkTo(row: Row) {
-    return (
-      location.origin +
-      "/manga/" +
-      book +
-      "#yorum-" +
-      (row.root ? row.root + "-" + row.id : row.id)
-    );
+    return location.origin+readerPath(row)+"#yorum-"+(row.root?row.root+"-"+row.id:row.id);
+  }
+  function contextLink(row:Row){
+    if(!row.chapter_label)return null;
+    const same=reader?.anchor.chapter&&(reader.anchor.chapter.kind==="native"?row.chapter_id===reader.anchor.chapter.ref:row.external_label===reader.anchor.chapter.ref);
+    const number=(same&&row.page_id?reader?.pagePositions[row.page_id]:undefined)??row.page_position;
+    const label="Bölüm "+row.chapter_label+(number?" · Sayfa "+number:"");
+    return <Link className={styles.contextLink} prefetch={false} href={readerPath(row)} onClick={e=>{
+      if(same&&row.page_id&&reader?.pagePositions[row.page_id]&&reader.onNavigate){e.preventDefault();reader.onNavigate(row.page_id);}
+    }}>{label}</Link>;
   }
   function toggle(id: string) {
     setOpen((o) => {
@@ -362,13 +444,13 @@ function Discussion({
   const summary = data.summary;
   return (
     <section
-      className={root ? styles.replyList : styles.section}
+      className={root ? styles.replyList : styles.section+(reader?" "+styles.readerSection:"")}
       aria-label={root ? "Yanıtlar" : "Yorumlar ve Değerlendirmeler"}
     >
       {!root && (
         <>
           <header className={styles.header}>
-            <h2>Yorumlar ve Değerlendirmeler ({data.count ?? 0})</h2>
+            <h2>{reader?"Yorumlar":"Yorumlar ve Değerlendirmeler"} ({data.count ?? 0})</h2>
             <label>
               Sırala{" "}
               <select
@@ -385,7 +467,7 @@ function Discussion({
               </select>
             </label>
           </header>
-          <div className={styles.summary}>
+          {!reader&&<><div className={styles.summary}>
             <div>
               <strong>
                 {summary?.count
@@ -461,9 +543,11 @@ function Discussion({
             <p>
               Yorum yapmak için <Link href="/profil">oturum aç.</Link>
             </p>
-          )}
+          )}</>}
         </>
       )}
+      {reader&&!root&&newCount>0&&<button className={styles.newComments} onClick={refresh}>{newCount} yeni yorum · Görüntüle</button>}
+      <div className={reader&&!root?styles.readerList:styles.commentRows}>
       {error && (
         <p className={styles.status} role="alert">
           {error} <button onClick={refresh}>Tekrar dene</button>
@@ -515,17 +599,15 @@ function Discussion({
                 <small> · {row.person.profile.badge}</small>
               )}
               <time>
-                {new Date(row.created_at).toLocaleString("tr-TR", {
-                  dateStyle: "short",
-                  timeStyle: "short",
-                })}
+                {relative(row.created_at)}
                 {row.updated_at !== row.created_at && !row.deleted
                   ? " · Düzenlendi"
                   : ""}
               </time>
             </div>
           </div>
-          {!row.deleted && row.stars && (
+          {contextLink(row)}
+          {!row.deleted && row.stars && !reader && (
             <span className={styles.stars} aria-label={row.stars + " yıldız"}>
               {"★".repeat(row.stars)}
               {"☆".repeat(5 - row.stars)}
@@ -546,15 +628,15 @@ function Discussion({
                 return ok;
               }}
             />
-          ) : row.spoiler ? (
+          ) : row.spoiler || (row.futureSpoiler&&(!row.page_id||row.page_id!==reader?.anchor.page?.id)) ? (
             <details>
-              <summary>Bu yorum spoiler içeriyor. Spoiler&apos;ı göster</summary>
-              <p>{row.body}</p>
+              <summary>{row.futureSpoiler?"Okumadığın sayfa veya bölümden spoiler olabilir. Göster":"Bu yorum spoiler içeriyor. Göster"}</summary>
+              <p><CommentText body={row.body||""}/></p>
             </details>
           ) : (
             <>
               <p className={expanded.has(row.id) ? "" : styles.clamped}>
-                {row.body}
+                <CommentText body={row.body||""}/>
               </p>
               {row.body.length > 300 && (
                 <button
@@ -629,7 +711,7 @@ function Discussion({
                         <ReportButton send={reason=>void act("report",{id:row.id,reason})}/>
                       )
                     )}
-                    {user && canModerate && (
+                    {user && canModerate && row.source!=="legacy" && (
                       <>
                         <button onClick={() => moderate("hide", row.id)}>
                           Yorumu gizle
@@ -684,6 +766,7 @@ function Discussion({
               user={user}
               root={row.id}
               canModerate={canModerate}
+              reader={reader}
               focus={focus?.root === row.id ? focus : undefined}
               onPosted={() => {
                 setData((d) => ({
@@ -703,6 +786,8 @@ function Discussion({
           {root ? "Daha fazla yanıt göster" : "Daha fazla yorum göster"}
         </button>
       )}
+      </div>
+      {reader&&!root&&(user?<div className={styles.readerComposer}><Composer user={user} anchor={anchor} placeholder="Yorum yaz…" onSend={(b,s,id,a)=>submit(b,s,id,undefined,a)}/></div>:<p>Yorum yapmak için <Link href="/profil">oturum aç.</Link></p>)}
     </section>
   );
 }

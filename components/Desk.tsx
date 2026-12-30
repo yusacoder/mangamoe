@@ -48,6 +48,7 @@ import {
   type RecordRow as Row,
 } from "./DeskEditors";
 import "./desk.css";
+import SocialModeration from "./SocialModeration";
 const icons: Record<string, typeof Menu> = {
   home: LayoutDashboard,
   staff: ShieldCheck,
@@ -104,12 +105,11 @@ const fmt = (v?: string) =>
       })
     : "—";
 const label = (s: string) => badges[s]?.[0] || actions[s] || s;
-const linkFor = (r: Row) =>
-  r.source === "news"
-    ? "/haberler/" + r.book + "#yorum-" + r.id
-    : r.source === "chapter"
-      ? "/oku/" + r.book + "/" + r.chapter + "#yorum-" + r.id
-      : "/manga/" + r.book + "#yorum-" + (r.root || r.id) + "-" + r.id;
+const linkFor = (r: Row) => {
+  if(r.source==="news")return "/haberler/"+r.book+"#yorum-"+r.id;
+  const path=r.chapter?"/oku/"+r.book+"/"+r.chapter:r.reader_external?"/paneller/"+r.book+"/"+r.reader_external:"/manga/"+r.book;
+  return path+(r.reader_page?"?panel="+encodeURIComponent(r.reader_page):"")+"#yorum-"+(r.root?r.root+"-"+r.id:r.id);
+};
 function Avatar({ r }: { r: Row }) {
   return r.avatar ? (
     <img className="desk-avatar" src={art(r.avatar)} alt="" loading="lazy" />
@@ -848,6 +848,7 @@ export default function Desk({ s }: { s: State }) {
             </div>
           </div>
         )}
+        {tab === "users" && (owner || s.access.includes("staff:users")) && <SocialModeration member={actor}/> }
         {loading ? (
           <div className="desk-skeleton" aria-label="Yükleniyor" />
         ) : (
@@ -1007,7 +1008,7 @@ export default function Desk({ s }: { s: State }) {
                       {member(r)}
                       <a href={linkFor(r)} target="_blank" rel="noreferrer">
                         {r.title}
-                        {r.chapter ? " · Bölüm " + r.num : ""} ↗
+                        {r.reader_label||r.chapter ? " · Bölüm " + (r.reader_label||r.num) : ""}{r.reader_position?" · Sayfa "+r.reader_position:""} ↗
                       </a>
                     </div>
                     <p>{r.body}</p>

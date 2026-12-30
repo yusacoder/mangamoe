@@ -47,7 +47,7 @@ export default function GlobalProviders({initial,children}:{initial:ShellSnapsho
       if(!current)return;
       unsubscribe=subscribeAlerts({url,key},member,alert=>{
         setShell(old=>old.member!==member||old.alerts.some(x=>x.id===alert.id)?old:{...old,alerts:[alert,...old.alerts].slice(0,100)});
-        if("event" in alert && typeof alert.event==="string" && alert.event.startsWith("manga-reply:")){clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{if(current)router.refresh()},500);}
+        if("event" in alert && typeof alert.event==="string" && /^manga-(?:reply|mention|like):/.test(alert.event)){clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{if(current)router.refresh()},500);}
       });
     }).catch(()=>{});
     return()=>{current=false;clearTimeout(refreshTimer);unsubscribe?.()};

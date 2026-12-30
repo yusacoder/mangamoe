@@ -46,6 +46,7 @@ begin
   if new.parent is not null then
    select * into p from public.manga_comments where id=new.parent and book=new.book and not hidden and not deleted for share;
    if not found or p.id=new.id or p.root=new.id then raise exception 'invalid parent';end if;
+   if exists(select 1 from public.members where id=p.member and banned) or (p.root is not null and not exists(select 1 from public.manga_comments r join public.members m on m.id=r.member where r.id=p.root and r.book=new.book and not r.hidden and not m.banned)) then raise exception 'invalid parent';end if;
    new.root=coalesce(p.root,p.id);
   else new.root=null;end if;
  end if;
@@ -71,7 +72,7 @@ case when c.deleted then null else c.body end body,
 (select count(*)::int from public.manga_comment_likes l where l.comment=c.id) likes,
 (select count(*)::int from public.manga_comments r join public.members m on m.id=r.member where r.root=c.id and not r.hidden and not m.banned) replies
 from public.manga_comments c join public.members m on m.id=c.member
-where not c.hidden and not m.banned;
+where not c.hidden and not m.banned and (c.root is null or exists(select 1 from public.manga_comments r join public.members rm on rm.id=r.member where r.id=c.root and r.book=c.book and not r.hidden and not rm.banned));
 alter table public.manga_comments enable row level security;
 alter table public.manga_comment_likes enable row level security;
 revoke all on public.manga_comments,public.manga_comment_likes,public.manga_comment_list from public,anon,authenticated;

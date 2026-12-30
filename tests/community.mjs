@@ -372,6 +372,11 @@ test("Manga discussion migrates legacy text, separates ratings, enforces ownersh
   await db.exec(`update manga_comments set hidden=true where id='${nested.id}'`);
   assert.equal((await db.query(`select id from manga_comment_list where id='${nested.id}'`)).rows.length,0);
  });
+ await t.test("Hidden root excludes descendant reactions and rejects new nested replies",async()=>{
+  await db.exec(`update manga_comments set hidden=true where id='${root}'`);
+  assert.equal((await db.query(`select id from manga_comment_list where id='${reply.id}'`)).rows.length,0);
+  await assert.rejects(db.exec(`insert into manga_comments(member,book,body,parent) values('${alpha}','one','Hidden root','${reply.id}')`));
+ });
  await t.test("Anon/authenticated cannot bypass the server",async()=>{
   for(const role of ["anon","authenticated"]){await db.exec("set role "+role);await assert.rejects(db.exec("select * from manga_comments"));await assert.rejects(db.exec("select * from manga_comment_list"));await assert.rejects(db.exec("delete from manga_comment_likes"));await db.exec("reset role")}
  });

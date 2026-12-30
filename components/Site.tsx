@@ -46,6 +46,7 @@ import SiteInformation, { informationPages } from "./SiteInformation";
 import { FORMATS } from "@/lib/catalog";
 import { heroAsset } from "@/lib/hero-assets";
 import { parseHeroSlides, validHeroImage, type HeroSlide } from "@/lib/hero";
+const Desk = dynamic(()=>import("./Desk"),{loading:Loading});
 const Admin = dynamic(() => import("./Admin"), { loading: Loading });
 const Account = dynamic(() => import("./Account"), { loading: Loading });
 type Props = {
@@ -604,7 +605,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
         )}
         {page === "yonetim" &&
           (admin ? (
-            <Admin s={s} rows={admin} />
+            admin.stats ? <><Link href="/yonetim" className="chip">Yetkili Yönetimi ve Onay Merkezi</Link><Admin s={s} rows={admin} /></> : <Desk s={s} />
           ) : (
             <p>
               {s.access.length

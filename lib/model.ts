@@ -45,6 +45,7 @@ export type Person = {
   id: string;
   username: string;
   role: string;
+  duties?: string[];
   profile: Fields;
   banned?: boolean;
   created_at?: string;
@@ -79,8 +80,9 @@ export type State = {
   progress: Progress[];
   progressCutoff?: number;
   canModerate?: boolean;
+  accountNotice?: string;
   shelf: Fields;
-  alerts: { id: string; body: string; seen: boolean; created_at?:string; event?:string; reply?:{avatar?:string;preview?:string} }[];
+  alerts: { id: string; body: string; seen: boolean; created_at?:string; event?:string; details?:{image?:string;button?:string;link?:string;ends?:string;type?:string}; reply?:{avatar?:string;preview?:string} }[];
   people: Person[];
   actions: Activity[];
   mal?: Fields[];

@@ -1,4 +1,6 @@
 "use client";
+import {reportTypes} from "@/lib/staff";
+import {StaffBadge} from "./StaffBadge";
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import {art,type Person} from "@/lib/model";
@@ -15,7 +17,7 @@ async function request(url:string, body?:object, signal?:AbortSignal){
  return r.json();
 }
 function Portrait({row}:{row:Row}){
- return <div className={styles.person}>{row.person?.profile.avatar?<img src={art(row.person.profile.avatar)} alt="" width={36} height={36}/>:<span className={styles.avatar}>{row.person?.username?.slice(0,1).toUpperCase()||"?"}</span>}<div>{row.person?<Link prefetch={false} href={"/profil/"+encodeURIComponent(row.person.username)}> @{row.person.username}</Link>:"Üye"}{row.person?.role&&row.person.role!=="Üye"&&<small> · {row.person.role}</small>}{row.person?.profile.badge&&<small> · {row.person.profile.badge}</small>}<time dateTime={row.created_at}>{new Date(row.created_at).toLocaleDateString("tr-TR")}</time></div></div>;
+ return <div className={styles.person}>{row.person?.profile.avatar?<img src={art(row.person.profile.avatar)} alt="" width={36} height={36}/>:<span className={styles.avatar}>{row.person?.username?.slice(0,1).toUpperCase()||"?"}</span>}<div>{row.person?<Link prefetch={false} href={"/profil/"+encodeURIComponent(row.person.username)}> @{row.person.username}</Link>:"Üye"}<StaffBadge person={row.person}/>{row.person?.profile.badge&&<small> · {row.person.profile.badge}</small>}<time dateTime={row.created_at}>{new Date(row.created_at).toLocaleDateString("tr-TR")}</time></div></div>;
 }
 function Stars({value,onChange}:{value:number;onChange?:(n:number)=>void}){
  return <span className={styles.stars}>{onChange?Array.from({length:5},(_,i)=><button key={i} type="button" aria-label={(i+1)+" yıldız"} aria-pressed={value===i+1} onClick={()=>onChange(i+1)}>{value>i?"★":"☆"}</button>):<span aria-label={value+" / 5 yıldız"}>{"★".repeat(value)+"☆".repeat(5-value)}</span>}</span>;
@@ -51,7 +53,7 @@ function Feedback({kind,target,user,parent}:{kind:Kind;target:string;user?:Perso
  {review&&data.mine&&<button type="button" disabled={busy} onClick={async()=>{if(confirm("Değerlendirmen silinsin mi?")&&await act("delete",{id:data.mine!.id})){setBody("");setStars(5)}}}>Sil</button>}</div></form>:user?<p className={styles.status}>Değerlendirmen moderasyon nedeniyle gizlendi.</p>:!parent&&<p><Link prefetch={false} href="/profil">Katılmak için oturum aç.</Link></p>}
  {error&&<div role="alert" className={styles.status}>{error} <button onClick={refresh}>Tekrar dene</button></div>}
  {loading&&!data.rows.length?<p role="status">Yükleniyor…</p>:!error&&!data.rows.length&&<p>{review?"Henüz değerlendirme yapılmadı.":"Henüz yorum yok."}</p>}
- {data.rows.map(row=><article className={styles.card} key={row.id}>
+ {data.rows.map(row=><article id={"yorum-"+row.id} className={styles.card} key={row.id}>
  <Portrait row={row}/>{review&&<Stars value={row.stars||0}/>}
  {row.deleted?<p>Bu yorum silindi.</p>:row.spoiler?<details><summary>Spoilerı göster</summary><p>{row.body}</p></details>:<p>{row.body||"Yalnızca puan verildi."}</p>}
  {!row.deleted&&<div className={styles.controls}>
@@ -61,7 +63,7 @@ function Feedback({kind,target,user,parent}:{kind:Kind;target:string;user?:Perso
  {!review&&!parent&&<button onClick={()=>setOpened(old=>{const n=new Set(old);if(n.has(row.id))n.delete(row.id);else n.add(row.id);return n})}>{opened.has(row.id)?"Yanıtları gizle":row.replies?row.replies+" yanıt":"Yanıtla"}</button>}
  </div>}
  {row.deleted&&!review&&!parent&&!!row.replies&&<button onClick={()=>setOpened(old=>{const n=new Set(old);if(n.has(row.id))n.delete(row.id);else n.add(row.id);return n})}>{opened.has(row.id)?"Yanıtları gizle":row.replies+" yanıt"}</button>}
- {report===row.id&&<form onSubmit={async e=>{e.preventDefault();if(await act("report",{id:row.id,reason})){setReport(null);setReason("")}}}><label>Bildirim nedeni<input value={reason} required maxLength={1000} onChange={e=>setReason(e.target.value)}/></label><button disabled={busy}>Bildir</button><button type="button" onClick={()=>setReport(null)}>Vazgeç</button></form>}
+ {report===row.id&&<form onSubmit={async e=>{e.preventDefault();if(await act("report",{id:row.id,reason})){setReport(null);setReason("")}}}><label>Bildirim nedeni<select value={reason} required onChange={e=>setReason(e.target.value)}><option value="">Kategori seç</option>{reportTypes.map(x=><option key={x}>{x}</option>)}</select></label><button disabled={busy}>Bildir</button><button type="button" onClick={()=>setReport(null)}>Vazgeç</button></form>}
  {!review&&!parent&&opened.has(row.id)&&<div className={styles.thread}><Feedback kind="comment" target={target} user={user} parent={row.id}/></div>}
  </article>)}
  {data.more&&<button disabled={loading} onClick={()=>setPage(n=>n+1)}>Daha fazla göster</button>}

@@ -40,12 +40,12 @@ export async function GET(req:Request){
   rows=rows.order(col,{ascending:order==="oldest"||order==="lowest"}).order("id").range(page*pageSize,page*pageSize+pageSize);
   const result=check(await rows), data=result.slice(0,pageSize);
   const ids=[...new Set(data.map(r=>r.member))];
-  const people=ids.length?check(await d.from("members").select("id,username,role,profile").in("id",ids).eq("banned",false)):[];
+  const people=ids.length?check(await d.from("desk_access").select("id,username,role,profile,duties").in("id",ids).eq("banned",false)):[];
   const idkey=k==="review"?"review":"comment";
   const reacted=member&&data.length?check(await d.from(k==="review"?"review_helpful":"comment_likes").select(idkey).eq("member",member).in(idkey,data.map(r=>r.id))):[];
   const mapped=data.map(r=>{
    const p=people.find(p=>p.id===r.member);
-   return {...r, body:k==="review"?null:r.deleted?"":r.body, person:p?{id:p.id,username:p.username,role:p.role,profile:p.profile.private==="Evet"&&p.id!==member?{}:{avatar:p.profile.avatar,badge:p.profile.badge,frame:p.profile.frame}}:undefined, reacted:reacted.some(x=>(x as unknown as Record<string,string>)[idkey]===r.id)};
+   return {...r, body:k==="review"?null:r.deleted?"":r.body, person:p?{id:p.id,username:p.username,role:p.role,duties:p.duties,profile:p.profile.private==="Evet"&&p.id!==member?{}:{avatar:p.profile.avatar,badge:p.profile.badge,frame:p.profile.frame}}:undefined, reacted:reacted.some(x=>(x as unknown as Record<string,string>)[idkey]===r.id)};
   });
   const summary=k==="review"?await d.from("review_public_metrics").select("*").eq("book",target).maybeSingle():null;
   if(summary?.error)throw Error("database");
@@ -56,7 +56,8 @@ export async function GET(req:Request){
 }
 export const POST=post(async v=>{
  const k=kind.parse(v.kind), target=z.string().parse(v.target), action=z.enum(["save","edit","delete","react","report"]).parse(v.action);
- const {user,d}=await gate(), member=user.id;
+ const {user,d,restrictions}=await gate(), member=user.id;
+ if(k==="comment"&&restrictions?.includes("mute")&&["save","edit"].includes(action))throw Error("forbidden");
  await published(k,target); await limit("community:"+member+":"+action,action==="save"?5:12,60);
  const restriction=await d.from("community_restrictions").select("member").eq("member",member).maybeSingle();
  if(restriction.error||restriction.data&&action!=="delete")throw Error("forbidden");

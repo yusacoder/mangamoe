@@ -1,4 +1,5 @@
 "use client";
+import {StaffBadge} from "./StaffBadge";
 import Inbox from "./Inbox"
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -78,7 +79,7 @@ export default function Account({
       !id || me?.username === id ? me : s.people.find((x) => x.username === id);
   const store = s.items.filter((x) => x.kind === "magaza");
   const list = s.people
-    .filter((p) => p.role !== "Üye")
+    .filter((p) => p.role === "Kurucu"||p.duties?.length)
     .sort((a, b) => Number(b.role === "Kurucu") - Number(a.role === "Kurucu"));
   const done = () => {
       router.refresh();
@@ -99,9 +100,7 @@ export default function Account({
       <div className="row">
         {list.length ? (
           list.map((p) => (
-            <Link key={p.id} className="panel" href={"/profil/" + p.username}>
-              {p.username} · {p.role}
-            </Link>
+            <div key={p.id} className="panel"><Link href={"/profil/" + p.username}>{p.username}</Link> · <StaffBadge person={p} full/></div>
           ))
         ) : (
           <p>Ekip listesi henüz yayımlanmadı.</p>
@@ -164,6 +163,8 @@ export default function Account({
     ) : (
       <Link href="/profil">Oturum aç</Link>
     );
+  if(s.accountNotice&&!id)return <div className="panel"><p role="alert">{s.accountNotice}</p>
+    <button className="chip" onClick={async()=>{await auth().signOut({scope:"local"});clearPrivateClientState();router.refresh()}}>Çıkış yap</button></div>;
   if (!member)
     return (
       <section className={styles.shell} aria-labelledby="moe-auth-title">
@@ -451,16 +452,8 @@ export default function Account({
               {p.badge && (
                 <span className={profileStyles.badge}>{p.badge}</span>
               )}
-              <span
-                className={
-                  member.role === "Kurucu"
-                    ? profileStyles.founder
-                    : profileStyles.role
-                }
-              >
-                {member.role === "Kurucu" && <ShieldCheck size={15} />}{" "}
-                {member.role}
-              </span>
+              <StaffBadge person={member} full/>
+              {me?.id===member.id&&s.access.length>0&&<Link prefetch={false} className="chip" href="/yonetim">Yönetim Paneli</Link>}
             </div>
             <p className={profileStyles.handle}>@{member.username}</p>
             {member.created_at && (

@@ -2,7 +2,7 @@ import {groupVotes} from "./requests";
 import { check, gate } from "./server";
 export async function adminData() {
   const { access, verified, d } = await gate();
-  if (!verified || !access.length) return null;
+  if (!verified || !access.includes("owner")) return null;
   const out: Record<string, Record<string, unknown>[]> = {};
   const now = new Date().toISOString();
   const today =
@@ -33,7 +33,7 @@ export async function adminData() {
   };
   const work: Promise<unknown>[] = [];
   for (const [table, permission] of Object.entries({
-    roles: "owner",
+
     members: "moderasyon",
     media: "bolum",
     chapters: "bolum",
@@ -51,7 +51,7 @@ export async function adminData() {
               ? d.from(table).select("id,username,role,banned,created_at")
               : d.from(table).select("*")
           ).limit(1000);
-          if (table !== "roles" && table !== "pages")
+          if (table !== "pages")
             query = query.order("created_at", { ascending: false });
           out[table] = check(await query);
         })(),

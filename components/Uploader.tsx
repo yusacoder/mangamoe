@@ -68,21 +68,35 @@ export default function Uploader({
   rows,
   remove,
   commit,
+  initial,
 }: {
+  initial?: { fields: Fields; files: string[]; sources: string[] };
   items: Item[];
   rows: Record<string, Row[]>;
   remove: (id: string) => Promise<void>;
   commit: (v: Fields, files: string[]) => Promise<void>;
 }) {
-  const [list, set] = useState<FileRow[]>([]),
+  const [list, set] = useState<FileRow[]>(
+      () =>
+        initial?.files.map((path, i) => ({
+          path,
+          name: "Sayfa " + (i + 1),
+          src: initial.sources[i],
+          bytes: 0,
+          pct: 100,
+        })) || [],
+    ),
+    [preview, show] = useState<number | null>(null),
     [urls, input] = useState(""),
     [copy, setCopy] = useState(false),
     [busy, lock] = useState(false),
     [err, warn] = useState(""),
-    [data, edit] = useState<Fields>({
-      state: "Taslak",
-      book: items[0]?.id || "",
-    });
+    [data, edit] = useState<Fields>(
+      initial?.fields || {
+        state: "Taslak",
+        book: items[0]?.id || "",
+      },
+    );
   const drag = useRef(-1);
   const patch = (i: number, part: Partial<FileRow>) =>
     set((old) => old.map((v, j) => (j === i ? { ...v, ...part } : v)));
@@ -158,8 +172,9 @@ export default function Uploader({
   const paths = list.map((x) => x.path).filter(Boolean) as string[],
     duplicate = paths.length !== new Set(paths).size;
   const numbers = list
-    .map((x) => x.name.match(/(\d+)\.[a-z]+$/i)?.[1])
+    .map((x) => x.name.split(/[?#]/)[0].match(/(\d+)\.[a-z]+$/i)?.[1])
     .map(Number);
+  const wrongOrder = numbers.some((n, i) => i > 0 && n <= numbers[i - 1]);
   const missing = numbers.some((n, i) => i > 0 && n > numbers[i - 1] + 1);
   const control = (k: string) => ({
     value: data[k] || "",
@@ -222,24 +237,56 @@ export default function Uploader({
           </button>
         ))}
       <form
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
           if (
-            !rows.chapters?.some(
-              (c) => c.book === data.book && Number(c.num) === +data.num,
-            ) ||
-            confirm("Aynı numaralı bölümün sayfaları değiştirilsin mi?")
+            (missing || wrongOrder) &&
+            !confirm(
+              "Sayfa numaralarında boşluk veya sıra farkı var. Önizlemedeki sıra doğru mu?",
+            )
           )
-            commit(
-              {
-                ...data,
-                date: data.date ? new Date(data.date).toISOString() : "",
-              },
-              paths,
-            );
+            return;
+          lock(true);
+          try {
+            if (data.state === "Zamanlı" && Date.parse(data.date) <= Date.now())
+              throw Error("Gelecekteki bir tarih seç.");
+            if (data.state !== "Taslak")
+              for (let i = 0; i < list.length; i += 6) {
+                await Promise.all(
+                  list.slice(i, i + 6).map(async (x, j) => {
+                    const img = new Image();
+                    img.src = x.src;
+                    try {
+                      await img.decode();
+                    } catch {
+                      throw Error(
+                        i + j + 1 + ". sayfa açılamadı. Görseli yenile.",
+                      );
+                    }
+                  }),
+                );
+              }
+            if (
+              !rows.chapters?.some(
+                (c) => c.book === data.book && Number(c.num) === +data.num,
+              ) ||
+              confirm("Aynı numaralı bölümün sayfaları değiştirilsin mi?")
+            )
+              await commit(
+                {
+                  ...data,
+                  date: data.date ? new Date(data.date).toISOString() : "",
+                },
+                paths,
+              );
+          } catch (e) {
+            warn(e instanceof Error ? e.message : "Bölüm kaydedilemedi.");
+          } finally {
+            lock(false);
+          }
         }}
       >
-        <select required {...control("book")}>
+        <select required disabled={!!initial} {...control("book")}>
           <option value="">Seri seç</option>
           {items.map((x) => (
             <option key={x.id} value={x.id}>
@@ -252,11 +299,18 @@ export default function Uploader({
           min="0"
           step=".01"
           required
+          disabled={!!initial}
           placeholder="Bölüm numarası"
           {...control("num")}
         />
         <input placeholder="Cilt" {...control("volume")} />
         <input placeholder="Bölüm başlığı" {...control("title")} />
+        <textarea
+          placeholder="Bölüm açıklaması"
+          maxLength={3000}
+          value={data.description || ""}
+          onChange={(e) => edit({ ...data, description: e.target.value })}
+        />
         <label
           className="panel"
           onDragOver={(e) => e.preventDefault()}
@@ -301,6 +355,11 @@ export default function Uploader({
                 ...urls
                   .split(/\s+/)
                   .filter(Boolean)
+                  .sort((a, b) =>
+                    a
+                      .split("?")[0]
+                      .localeCompare(b.split("?")[0], "tr", { numeric: true }),
+                  )
                   .map((url) => ({
                     name: (copy ? "Kopya · " : "Bağlantı · ") + url,
                     copy,
@@ -316,26 +375,69 @@ export default function Uploader({
         >
           URL listesini ekle
         </button>
-        <select
-          value=""
-          onChange={(e) =>
-            stored(e.target.value)
-              .then((x) => set([...list, x]))
-              .catch(() => warn("Görsel açılamadı."))
-          }
-        >
-          <option value="" disabled>
-            Kayıtlı sayfalardan ekle
-          </option>
-          {rows.media?.map((m) => (
-            <option key={String(m.path)} value={String(m.path)}>
-              {m.source_url
-                ? "Bağlantı · " + new URL(String(m.source_url)).hostname
-                : String(m.path).slice(0, 12)}{" "}
-              · {String(m.width)}×{String(m.height)}
+        {!!rows.media?.length && (
+          <select
+            value=""
+            onChange={(e) =>
+              stored(e.target.value)
+                .then((x) => set([...list, x]))
+                .catch(() => warn("Görsel açılamadı."))
+            }
+          >
+            <option value="" disabled>
+              Kayıtlı sayfalardan ekle
             </option>
-          ))}
-        </select>
+            {rows.media?.map((m) => (
+              <option key={String(m.path)} value={String(m.path)}>
+                {m.source_url
+                  ? "Bağlantı · " + new URL(String(m.source_url)).hostname
+                  : String(m.path).slice(0, 12)}{" "}
+                · {String(m.width)}×{String(m.height)}
+              </option>
+            ))}
+          </select>
+        )}
+        {list.length > 0 && (
+          <>
+            <progress
+              max={100}
+              value={list.reduce((a, x) => a + x.pct, 0) / list.length}
+            />
+            <button type="button" onClick={() => show(-1)}>
+              Mobil okuyucu önizlemesi
+            </button>
+          </>
+        )}
+        {preview !== null && (
+          <div
+            style={{
+              width: preview === -1 ? 390 : "100%",
+              maxWidth: "100%",
+              maxHeight: "70dvh",
+              overflow: "auto",
+              margin: "auto",
+            }}
+          >
+            <button
+              type="button"
+              style={{ position: "sticky", top: 0 }}
+              onClick={() => show(null)}
+            >
+              Önizlemeyi kapat
+            </button>
+            {list.map((x, i) =>
+              (preview === -1 || preview === i) && x.src ? (
+                <img
+                  key={i}
+                  src={x.src}
+                  loading="lazy"
+                  style={{ display: "block", width: "100%", height: "auto" }}
+                  alt={"Sayfa " + (i + 1)}
+                />
+              ) : null,
+            )}
+          </div>
+        )}
         {list.map((x, i) => (
           <div
             key={i}
@@ -352,7 +454,15 @@ export default function Uploader({
               set(a);
             }}
           >
-            {x.src && <img alt="" src={art(x.src)} />}
+            {x.src && (
+              <button
+                type="button"
+                aria-label={"Sayfa " + (i + 1)}
+                onClick={() => show(i)}
+              >
+                <img loading="lazy" alt="" src={art(x.src)} />
+              </button>
+            )}
             <small style={{ overflowWrap: "anywhere" }}>
               {i + 1}. {x.name} ·{" "}
               {x.error
@@ -400,11 +510,14 @@ export default function Uploader({
           {(list.reduce((a, x) => a + x.bytes, 0) / 1048576).toFixed(1)} MB · %
           {Math.round(list.reduce((a, x) => a + x.pct, 0) / (list.length || 1))}
         </p>
+        {wrongOrder && <small>Sayfa sırasını doğrula.</small>}
         {missing && <small>Numaralandırmada eksik sayfalar olabilir.</small>}
         {duplicate && <p>Aynı görsel iki kez kullanılmış.</p>}
         {err}
         <button className="chip" type="button" onClick={process}>
-          Bağlantıları doğrula ve dosyaları yükle
+          {list.some((x) => x.error)
+            ? "Başarısız yüklemeleri yeniden dene"
+            : "Bağlantıları doğrula ve dosyaları yükle"}
         </button>
         <select {...control("state")}>
           <option>Taslak</option>

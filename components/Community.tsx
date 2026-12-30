@@ -1,4 +1,5 @@
 "use client";
+import {StaffBadge,ReportButton} from "./StaffBadge";
 import Requests from "./Requests"
 import { useState } from "react";
 import Link from "next/link";
@@ -94,8 +95,8 @@ export default function Community({
         </p>
       )}
       {posts.map((p) => (
-        <div key={p.id} className="panel">
-          {p.pinned && "📌 "}@{p.username}
+        <div id={"yorum-"+p.id} key={p.id} className="panel">
+          {p.pinned && "📌 "}@{p.username}<StaffBadge person={s.people.find(x=>x.id===p.member)}/>
           {p.reply && " → @" + posts.find((x) => x.id === p.reply)?.username}
           {p.spoiler ? (
             <details>
@@ -119,14 +120,7 @@ export default function Community({
             {s.user && (
               <>
                 {!request && <button onClick={() => to(p.id)}>Yanıtla</button>}
-                <button
-                  onClick={() => {
-                    const body = prompt("Şikâyet nedeni");
-                    if (body) act({ kind: "report", subject: p.id, body });
-                  }}
-                >
-                  Şikâyet
-                </button>
+                <ReportButton send={body=>void act({kind:"report",subject:p.id,body})}/>
               </>
             )}
           </div>

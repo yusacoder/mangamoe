@@ -50,7 +50,7 @@ import {
   fold,
   sections,
   info,
-  permissions,
+
   split,
   categories,
   type State,
@@ -74,7 +74,7 @@ const groups: Fields = {
   magaza: "Mağaza ve hediyeler",
   bildirim: "Bildirim gönder",
   kayit: "İşlem kayıtları",
-  owner: "Kullanıcılar ve roller",
+  owner: "Üyeler ve rozetler",
   settings: "Site ayarları",
   algorithm: "İçerik Algoritması ve İstatistikler",
   engine: "İçerik Merkezi",
@@ -1022,33 +1022,6 @@ choose("manga");set({...data,state:"Taslak",direction:"Sağdan sola"});setEditin
             {pagination(auditRows.length)}
           </section>
         )}
-        {tab === "owner" &&
-          rows.roles
-            ?.filter((r) => !["Üye", "Kurucu"].includes(String(r.name)))
-            .map((r) => (
-              <div className="panel" key={String(r.name)}>
-                <h3>{String(r.name)}</h3>
-                {permissions.map((p) => (
-                  <label key={p}>
-                    <input
-                      type="checkbox"
-                      checked={(r.permissions as string[]).includes(p)}
-                      onChange={(e) =>
-                        run("permissions", {
-                          id: r.name,
-                          list: e.target.checked
-                            ? [...(r.permissions as string[]), p]
-                            : (r.permissions as string[]).filter(
-                                (x) => x !== p,
-                              ),
-                        })
-                      }
-                    />
-                    {p}{" "}
-                  </label>
-                ))}
-              </div>
-            ))}
         {["owner", "moderasyon", "magaza", "bildirim"].includes(tab) && (
           <section className="moe-admin-panel">
             <h3>Kullanıcılar</h3>
@@ -1070,18 +1043,6 @@ choose("manga");set({...data,state:"Taslak",direction:"Sağdan sola"});setEditin
                 </div>
                 {tab === "owner" && p.role !== "Kurucu" && (
                   <>
-                    <select
-                      value={String(p.role)}
-                      onChange={(e) =>
-                        run("role", { id: p.id, role: e.target.value })
-                      }
-                    >
-                      {rows.roles
-                        ?.filter((x) => x.name !== "Kurucu")
-                        .map((x) => (
-                          <option key={String(x.name)}>{String(x.name)}</option>
-                        ))}
-                    </select>
                     <button
                       onClick={() => {
                         const badge = prompt("Rozet");

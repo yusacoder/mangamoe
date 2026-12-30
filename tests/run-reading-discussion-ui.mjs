@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 const mock=fileURLToPath(new URL('./fixtures/reading-discussion-db.cjs',import.meta.url));
 const env={...process.env,MOE_PROJECT_REF:'abcdefghijklmnopqrst',MOE_SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co',MOE_PUBLISHABLE_KEY:'qa-public-only',MOE_SECRET_KEY:'qa-server-only',MOE_IMPORT_HOSTS:'images.example.org',NODE_OPTIONS:'--require='+mock};
-delete env.VERCEL;delete env.VERCEL_ENV;
+delete env.VERCEL;delete env.VERCEL_ENV;env.MOE_QA_PANEL_FIXTURE=process.argv.includes('panel')?'true':'false';
 const server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','localhost','--port','3198'],{env,stdio:'inherit'});
 try {
  let ready=false;

@@ -45,11 +45,11 @@ export async function GET(req:Request){
   const reacted=member&&data.length?check(await d.from(k==="review"?"review_helpful":"comment_likes").select(idkey).eq("member",member).in(idkey,data.map(r=>r.id))):[];
   const mapped=data.map(r=>{
    const p=people.find(p=>p.id===r.member);
-   return {...r, body:r.deleted?"":r.body, person:p?{id:p.id,username:p.username,role:p.role,profile:p.profile.private==="Evet"&&p.id!==member?{}:{avatar:p.profile.avatar,badge:p.profile.badge,frame:p.profile.frame}}:undefined, reacted:reacted.some(x=>(x as unknown as Record<string,string>)[idkey]===r.id)};
+   return {...r, body:k==="review"?null:r.deleted?"":r.body, person:p?{id:p.id,username:p.username,role:p.role,profile:p.profile.private==="Evet"&&p.id!==member?{}:{avatar:p.profile.avatar,badge:p.profile.badge,frame:p.profile.frame}}:undefined, reacted:reacted.some(x=>(x as unknown as Record<string,string>)[idkey]===r.id)};
   });
   const summary=k==="review"?await d.from("review_public_metrics").select("*").eq("book",target).maybeSingle():null;
   if(summary?.error)throw Error("database");
-  const mine=k==="review"&&member?await d.from("manga_reviews").select("id,stars,body,hidden").eq("member",member).eq("book",target).maybeSingle():null;
+  const mine=k==="review"&&member?await d.from("manga_reviews").select("id,stars,hidden").eq("member",member).eq("book",target).maybeSingle():null;
   if(mine?.error)throw Error("database");
   return Response.json({rows:mapped,more:result.length>pageSize,summary:summary?.data??null,mine:mine?.data??null},{headers:noCache});
  }catch(e){return Response.json({error:true},{status:e instanceof Error&&e.message==="offline"?503:e instanceof Error&&e.message==="rate"?429:403,headers:noCache});}
@@ -63,9 +63,10 @@ export const POST=post(async v=>{
  const table=k==="review"?"manga_reviews":"chapter_comments", key=k==="review"?"book":"chapter";
  const now=new Date().toISOString();
  if(action==="save"&&k==="review"){
+  if(typeof v.body==="string"&&v.body.trim())throw Error("conflict");
   const prior=await d.from(table).select("hidden").eq("member",member).eq(key,target).maybeSingle();
   if(prior.error||prior.data?.hidden)throw Error("forbidden");
-  await d.from(table).upsert({member,book:target,stars:z.number().int().min(1).max(5).parse(v.stars),body:text.parse(v.body),updated_at:now},{onConflict:"member,book"}).throwOnError();
+  await d.from(table).upsert({member,book:target,stars:z.number().int().min(1).max(5).parse(v.stars),updated_at:now},{onConflict:"member,book"}).throwOnError();
   invalidatePublic(publicTags.metrics);return;
  }
  if(action==="save"&&k==="comment"){
@@ -87,7 +88,8 @@ export const POST=post(async v=>{
    else await d.from(table).update({deleted:true,body:"[silindi]",updated_at:now}).eq("id",id).eq("member",member).throwOnError();
   }else{
    if(row.hidden)throw Error("forbidden");
-   await d.from(table).update({body:text.parse(v.body),updated_at:now,...(k==="review"?{stars:z.number().int().min(1).max(5).parse(v.stars)}:{spoiler:v.spoiler===true})}).eq("id",id).eq("member",member).throwOnError();
+   if(k==="review"&&typeof v.body==="string"&&v.body.trim())throw Error("conflict");
+   await d.from(table).update({updated_at:now,...(k==="review"?{stars:z.number().int().min(1).max(5).parse(v.stars)}:{body:text.parse(v.body),spoiler:v.spoiler===true})}).eq("id",id).eq("member",member).throwOnError();
   }
   if(k==="review") invalidatePublic(publicTags.metrics);
   return;

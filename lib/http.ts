@@ -28,9 +28,11 @@ export function post(fn: (v: Record<string, unknown>) => Promise<unknown>) {
                 ? 403
                 : m === "rate"
                   ? 429
-                  : m === "size"
-                    ? 413
-                    : 400,
+                  : m === "conflict"
+                    ? 409
+                    : m === "size"
+                      ? 413
+                      : 400,
         },
       );
     }

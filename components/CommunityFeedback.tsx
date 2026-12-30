@@ -3,6 +3,7 @@ import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import {art,type Person} from "@/lib/model";
 import styles from "./CommunityFeedback.module.css";
+import MangaDiscussion from "./MangaDiscussion";
 
 type Row={id:string;member:string;person?:Person;body:string|null;stars?:number;spoiler?:boolean;deleted?:boolean;hidden?:boolean;created_at:string;updated_at:string;reacted:boolean;helpful?:number;likes?:number;replies?:number};
 type Summary={stars:number;count:number;one:number;two:number;three:number;four:number;five:number};
@@ -19,7 +20,7 @@ function Portrait({row}:{row:Row}){
 function Stars({value,onChange}:{value:number;onChange?:(n:number)=>void}){
  return <span className={styles.stars}>{onChange?Array.from({length:5},(_,i)=><button key={i} type="button" aria-label={(i+1)+" yıldız"} aria-pressed={value===i+1} onClick={()=>onChange(i+1)}>{value>i?"★":"☆"}</button>):<span aria-label={value+" / 5 yıldız"}>{"★".repeat(value)+"☆".repeat(5-value)}</span>}</span>;
 }
-export function MangaReviews({book,user}:{book:string;user?:Person|null}){return <Feedback kind="review" target={book} user={user}/>;}
+export function MangaReviews({book,user,canModerate}:{book:string;user?:Person|null;canModerate?:boolean}){return <MangaDiscussion book={book} user={user} canModerate={canModerate}/>;}
 export function ChapterComments({chapter,user}:{chapter:string;user?:Person|null}){return <Feedback kind="comment" target={chapter} user={user}/>;}
 function Feedback({kind,target,user,parent}:{kind:Kind;target:string;user?:Person|null;parent?:string}){
  const review=kind==="review";
@@ -66,12 +67,12 @@ function Feedback({kind,target,user,parent}:{kind:Kind;target:string;user?:Perso
  {data.more&&<button disabled={loading} onClick={()=>setPage(n=>n+1)}>Daha fazla göster</button>}
  </section>
 }
-type Report={id:string;reason:string;review?:string;comment?:string;manga_reviews?:{id:string;member:string;body:string;hidden:boolean};chapter_comments?:{id:string;member:string;body:string;hidden:boolean}};
+type Report={id:string;reason:string;review?:string;comment?:string;discussion?:string;manga_comments?:{id:string;member:string;body:string;hidden:boolean};manga_reviews?:{id:string;member:string;body:string;hidden:boolean};chapter_comments?:{id:string;member:string;body:string;hidden:boolean}};
 type Restriction={member:string;reason:string;members?:{username:string}};
 export function CommunityModeration(){
  const [reports,setReports]=useState<Report[]>([]),[restrictions,setRestrictions]=useState<Restriction[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false),[loaded,setLoaded]=useState(false);
  const load=useCallback(async()=>{try{const d=await request("/api/community/admin");setReports(d.reports);setRestrictions(d.restrictions);setLoaded(true);setError("")}catch(e){setError(e instanceof Error?e.message:"Yükleme başarısız.")}},[]);
  useEffect(()=>{void load()},[load]);
  async function act(action:string,id:string,extra:object={}){setBusy(true);try{await request("/api/community/admin",{action,id,...extra});await load()}catch(e){setError(e instanceof Error?e.message:"İşlem başarısız.")}finally{setBusy(false)}}
- return <section className={styles.section}><h2>Manga değerlendirmeleri ve bölüm yorumları</h2>{error&&<p role="alert">{error}</p>}{!loaded?<p>Bildirimler yükleniyor…</p>:!reports.length?<p>Açık bildirim bulunmuyor.</p>:reports.map(r=>{const row=r.manga_reviews||r.chapter_comments;return <article key={r.id} className={styles.card}><strong>{r.review?"Değerlendirme":"Yorum"}</strong><p>{row?.body}</p><p>Bildirim: {r.reason}</p><div className={styles.controls}>{row&&<><button disabled={busy} onClick={()=>act(row.hidden?"restore":"hide",row.id,{kind:r.review?"review":"comment"})}>{row.hidden?"Geri yükle":"Gizle"}</button><button disabled={busy} onClick={()=>{const reason=prompt("Kısıtlama nedeni");if(reason)void act("restrict",row.member,{reason})}}>Yazmayı kısıtla</button></>}<button disabled={busy} onClick={()=>act("resolve",r.id)}>Bildirimi kapat</button></div></article>})}<h3>Kısıtlanmış kullanıcılar</h3>{restrictions.map(r=><article className={styles.card} key={r.member}><p>{r.members?.username||r.member}: {r.reason}</p><button disabled={busy} onClick={()=>act("unrestrict",r.member)}>Kısıtlamayı kaldır</button></article>)}</section>
+ return <section className={styles.section}><h2>Manga değerlendirmeleri ve bölüm yorumları</h2>{error&&<p role="alert">{error}</p>}{!loaded?<p>Bildirimler yükleniyor…</p>:!reports.length?<p>Açık bildirim bulunmuyor.</p>:reports.map(r=>{const row=r.manga_reviews||r.chapter_comments||r.manga_comments;return <article key={r.id} className={styles.card}><strong>{r.review?"Değerlendirme":"Yorum"}</strong><p>{row?.body}</p><p>Bildirim: {r.reason}</p><div className={styles.controls}>{row&&<><button disabled={busy} onClick={()=>act(row.hidden?"restore":"hide",row.id,{kind:r.discussion?"discussion":r.review?"review":"comment"})}>{row.hidden?"Geri yükle":"Gizle"}</button><button disabled={busy} onClick={()=>{const reason=prompt("Kısıtlama nedeni");if(reason)void act("restrict",row.member,{reason})}}>Yazmayı kısıtla</button></>}<button disabled={busy} onClick={()=>act("resolve",r.id)}>Bildirimi kapat</button></div></article>})}<h3>Kısıtlanmış kullanıcılar</h3>{restrictions.map(r=><article className={styles.card} key={r.member}><p>{r.members?.username||r.member}: {r.reason}</p><button disabled={busy} onClick={()=>act("unrestrict",r.member)}>Kısıtlamayı kaldır</button></article>)}</section>
 }

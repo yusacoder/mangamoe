@@ -7,9 +7,10 @@
     "build": "next build --webpack",
     "start": "next start",
     "test:ui": "node tests/ui.mjs",
+    "test:reading-ui": "node tests/run-reading-discussion-ui.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 tests/db.mjs tests/media.mjs tests/community.mjs tests/profile-media.mjs tests/hero.mjs tests/client-cache.mjs tests/mal-oauth.mjs tests/support.mjs tests/shell.mjs tests/global-migrations.mjs tests/content-engine.mjs tests/engine-db.mjs"
+    "test": "node --test --test-concurrency=1 tests/db.mjs tests/media.mjs tests/community.mjs tests/profile-media.mjs tests/hero.mjs tests/client-cache.mjs tests/mal-oauth.mjs tests/support.mjs tests/shell.mjs tests/global-migrations.mjs tests/content-engine.mjs tests/engine-db.mjs tests/reading-progress.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",

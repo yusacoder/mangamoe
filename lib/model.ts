@@ -34,6 +34,9 @@ export type Progress = {
   marks: number[];
   seen: number[];
   seconds: number;
+  totalPages?: number;
+  completed?: boolean;
+  hidden?: boolean;
 };
 export type Person = {
   id: string;
@@ -71,8 +74,10 @@ export type State = {
   access: string[];
   online: boolean;
   progress: Progress[];
+  progressCutoff?: number;
+  canModerate?: boolean;
   shelf: Fields;
-  alerts: { id: string; body: string; seen: boolean; created_at?:string; event?:string }[];
+  alerts: { id: string; body: string; seen: boolean; created_at?:string; event?:string; reply?:{avatar?:string;preview?:string} }[];
   people: Person[];
   actions: Activity[];
   mal?: Fields[];

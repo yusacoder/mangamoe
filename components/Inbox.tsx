@@ -12,13 +12,14 @@ import {
   Heart,
 } from "lucide-react";
 import { send, local, save } from "@/lib/client-data";
-import type { State } from "@/lib/model";
+import { art, type State } from "@/lib/model";
 type Alert = State["alerts"][number];
 function group(a: Alert) {
+  if (a.event?.startsWith("manga-reply:")) return "Yorumlar";
   if (a.event?.startsWith("request:") || /taleb|talep/i.test(a.body))
     return "Talepler";
   if (/bölüm/i.test(a.body)) return "Bölümler";
-  if (/yorum|yanıt/i.test(a.body)) return "Yorumlar";
+  if (a.event?.startsWith("manga-reply:") || /yorum|yanıt/i.test(a.body)) return "Yorumlar";
   if (/yasak|uyarı/i.test(a.body)) return "Moderasyon";
   if (/takip|giriş|oturum/i.test(a.body)) return "Hesap";
   return "Duyurular";
@@ -125,7 +126,7 @@ export default function Inbox({
           const c = group(a),
             Icon = icons[c],
             url =
-              c === "Talepler"
+              a.event?.match(/^manga-reply:[a-z0-9-]+:[a-f0-9-]{36}:[a-f0-9-]{36}$/) ? "/manga/"+a.event.split(":")[1]+"#yorum-"+a.event.split(":").slice(2).join("-") : c === "Talepler"
                 ? "/talepler" +
                   (a.event?.startsWith("request:")
                     ? "#" + a.event.split(":")[1]
@@ -137,9 +138,10 @@ export default function Inbox({
                     : "";
           return (
             <div className="alertRow" data-new={!a.seen} key={a.id}>
-              <Icon size={19} />
+              {a.reply?.avatar?<img src={art(a.reply.avatar)} className="alert-avatar" alt="" width={36} height={36} loading="lazy"/>:<Icon size={19} />}
               <div>
                 {url ? <Link href={url}>{a.body}</Link> : a.body}
+                {a.reply?.preview&&<small className="alert-preview">{a.reply.preview}</small>}
                 <small>
                   {c}{" "}
                   {a.created_at &&

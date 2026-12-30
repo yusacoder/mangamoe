@@ -55,9 +55,18 @@ try {
    assert.equal(top.bg,"rgba(0, 0, 0, 0)");
    assert.match(top.blur,/blur\(20px\).*saturate\(1.4\)/);
    assert.ok(Math.abs(top.box.x+top.box.width/2-width/2)<1);
-   assert.ok(Math.abs(top.viewH-top.box.bottom-6)<1);
+   assert.ok(Math.abs(top.viewH-top.box.bottom-8)<1);
    assert.ok(top.box.width<=520.1&&top.box.x>=11.9);
    assert.ok(top.links.every(x=>x.box.width>=44&&x.box.height>=44&&x.label==="1"),JSON.stringify(top.links));
+   if(width===390 || width===414){
+    // Simulated iPhone portrait inset. The old 34 + 6 = 40px gap
+    // is now 26px; browser chrome and actual hardware remain separate.
+    await dock.evaluate(el=>el.style.setProperty("--dock-safe-bottom","34px"));
+    const safe=await dimensions();
+    assert.ok(Math.abs(safe.viewH-safe.box.bottom-26)<1,"iPhone inset gap");
+    assert.ok(safe.links.every(x=>x.box.height>=44&&x.box.bottom<safe.viewH-26));
+    await dock.evaluate(el=>el.style.removeProperty("--dock-safe-bottom"));
+   }
    assert.ok(top.bodyW<=width);
    assert.equal(top.links.length,5,"guest never sees management");
    if(shots&&width===390)await p.screenshot({path:shots+"/01-expanded.png"});

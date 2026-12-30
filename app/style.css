@@ -854,7 +854,10 @@ figcaption {
     display: flex;
     position: fixed;
     z-index: 15;
-    bottom: calc(6px + env(safe-area-inset-bottom,0px));
+    /* Don't add another gap on top of the iOS home-indicator safe area.
+       Let the floating border sit slightly lower, never flush to the viewport. */
+    --dock-safe-bottom: env(safe-area-inset-bottom,0px);
+    bottom: max(8px, calc(var(--dock-safe-bottom) - 8px));
     left: 50%;
     transform: translateX(-50%);
     width: min(calc(100% - 2 * var(--dock-side)), 520px);

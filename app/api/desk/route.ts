@@ -51,6 +51,7 @@ const query = z.object({
 });
 const base = z.object({ id, reason });
 const schemas: Record<string, z.ZodType> = {
+  teamSave: z.object({id, included:z.boolean(), hidden:z.boolean(), featured:z.boolean(), order:z.int().min(-10000).max(10000), roles:z.array(z.enum(duties)).max(5)}).refine(p=>!p.included||p.roles.length>0),
   staff: z
     .object({
       id,
@@ -195,6 +196,27 @@ export const POST = post(async (v) => {
         "Alanları kontrol et. HTTPS bağlantısı kullan. Hatalı alan: " +
         parsed.error.issues[0].path.join("."),
     };
+  }
+  if (op === "teamRoster" && read) {
+    if (!owner) throw Error("forbidden");
+    const p=query.parse(v),search=normalizeUsername((p.search||"").trim().replace(/^@/,""));
+    let q=d.from("moe_team_directory").select("id,username,founder,banned,suspended,included,hidden,featured,sort_order,team_roles,joined_at,duties");
+    if(search) {
+      if(!/^[a-z0-9_]{1,30}$/.test(search)) return {rows:[],stats:{}};
+      q=q.ilike("username",search.replaceAll("_","\\_")+"%");
+    } else q=q.eq("included",true);
+    const result=await q.order("founder",{ascending:false}).order("sort_order").order("username").range((p.page||0)*15,(p.page||0)*15+15);
+    if(result.error && ["PGRST205","42P01"].includes(result.error.code))return {problem:"Ekip yönetimi için veritabanı güncellemesi gerekiyor."};
+    const rows=check(result);
+    return {rows,stats:{}};
+  }
+  if(op==="teamSave"&&!read) {
+    if(!owner) throw Error("forbidden");
+    await limit("team-roster:"+user.id,45);
+    const {id:target,...p}=schemas.teamSave.parse(v) as {id:string;included:boolean;hidden:boolean;featured:boolean;order:number;roles:string[]};
+    const {error}=await d.rpc("moe_team_save",{a:user.id,t:target,p});
+    if(error) {if(["PGRST202","42883","42P01"].includes(error.code))return {problem:"Ekip yönetimi için veritabanı güncellemesi gerekiyor."};await log("Ekip kaydedilemedi");if(error.message==="forbidden")throw Error("forbidden");return {problem:problems[error.message]||"Ekip kaydedilemedi."};}
+    return {id:target};
   }
   if (op === "approvalPages") {
     if (!owner) throw Error("forbidden");

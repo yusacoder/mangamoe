@@ -64,6 +64,11 @@ export type RecordRow = {
   archived: boolean;
   success: boolean;
   founder: boolean;
+  included?:boolean;
+  featured?:boolean;
+  sort_order?:number;
+  team_roles?:string[];
+  joined_at?:string;
   staff: boolean;
   suspended: boolean;
   banned: boolean;

@@ -52,6 +52,7 @@ import SocialModeration from "./SocialModeration";
 const icons: Record<string, typeof Menu> = {
   home: LayoutDashboard,
   staff: ShieldCheck,
+  teamRoster: Users,
   users: Users,
   comments: MessageSquare,
   reports: Flag,
@@ -494,6 +495,21 @@ function Log({ r }: { r: Row }) {
   );
 }
 
+function TeamRosterForm({r,call,done}:{r:Row;call:Call;done:(r:Reply)=>void}) {
+  const [included,setIncluded]=useState(Boolean(r.included)),[hidden,setHidden]=useState(Boolean(r.hidden)),[featured,setFeatured]=useState(Boolean(r.featured)),[order,setOrder]=useState(r.sort_order||0),[roles,setRoles]=useState<string[]>(r.team_roles||[]),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  return <article className="desk-card">
+    <div className="desk-between"><Link href={"/profil/"+r.username}>@{r.username}</Link><span className="desk-tag">{r.founder?"Kurucu":r.banned||r.suspended?"Hesap kısıtlı":r.included?(r.hidden?"Gizli":"Ekipte"):"Ekipte değil"}</span></div>
+    {r.founder?<p>Kurucu her zaman ilk sırada gösterilir.</p>:<form onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{done(await call("teamSave",{id:r.id,included,hidden,featured,order,roles}));}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>
+      <p>Bu ayarlar yalnızca herkese açık ekip sayfasını düzenler; yönetim yetkisi vermez.</p>
+      <label><input type="checkbox" checked={included} onChange={e=>setIncluded(e.target.checked)}/> Ekibe dahil et</label>
+      <fieldset className="desk-line"><legend>Ekip görevleri</legend>{duties.map(k=><label key={k}><input type="checkbox" checked={roles.includes(k)} onChange={e=>setRoles(e.target.checked?[...roles,k]:roles.filter(x=>x!==k))}/>{label(k)}</label>)}</fieldset>
+      <div className="desk-line"><label><input type="checkbox" checked={hidden} onChange={e=>setHidden(e.target.checked)}/> Geçici olarak gizle</label><label><input type="checkbox" checked={featured} onChange={e=>setFeatured(e.target.checked)}/> Öne çıkar</label><label>Sıralama <input type="number" min="-10000" max="10000" value={order} required onChange={e=>setOrder(Number(e.target.value))}/></label></div>
+      {error&&<p role="alert">{error}</p>}
+      <button type="submit" className="primary" disabled={busy||(included&&!roles.length)}>{busy?"Kaydediliyor…":"Kaydet"}</button>
+    </form>}
+  </article>;
+}
+
 export default function Desk({ s }: { s: State }) {
   const actor = s.user!.id,
     owner = s.access.includes("owner");
@@ -849,6 +865,7 @@ export default function Desk({ s }: { s: State }) {
           </div>
         )}
         {tab === "users" && (owner || s.access.includes("staff:users")) && <SocialModeration member={actor}/> }
+        {tab === "teamRoster" && <p>Kullanıcı adıyla arayarak ekip üyesi ekleyebilir, çıkarabilir ve sıralayabilirsin. Küçük sıra numarası önce gösterilir.</p>}
         {loading ? (
           <div className="desk-skeleton" aria-label="Yükleniyor" />
         ) : (
@@ -857,6 +874,7 @@ export default function Desk({ s }: { s: State }) {
               <p className="desk-empty">Bu görünümde kayıt yok.</p>
             )}
             {rows.slice(0, tab === "home" ? 5 : 15).map((r) => {
+              if (tab === "teamRoster") return <TeamRosterForm key={r.id+":"+revision} r={r} call={call} done={done}/>;
               if (tab === "home" || tab === "logs")
                 return <Log r={r} key={r.id} />;
               if (tab === "users" || tab === "staff")

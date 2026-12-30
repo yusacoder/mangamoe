@@ -1,3 +1,4 @@
+import { badges } from "./staff";
 import {publicProfileLinks} from "./public-profile-links";
 import {externalLinks} from "./content-engine/links";
 import {groupVotes,unpack} from "./requests";
@@ -324,6 +325,15 @@ export async function resolveProfileUsername(name:string):Promise<string|null> {
   if(result.error) throw Error("database");
   return typeof result.data === "string" ? result.data : null;
 }
+type DirectoryPerson=Person & {founder:boolean;joined_at:string|null;team_roles:string[];sort_order:number;featured:boolean};
+async function directoryProfiles() {
+ const d=db();
+ const roster=await d.from("moe_team_directory").select("id,username,role,profile,created_at,duties,founder,joined_at,team_roles,sort_order,featured").eq("included",true).eq("hidden",false).eq("banned",false).eq("suspended",false).order("founder",{ascending:false}).order("sort_order").limit(1000).overrideTypes<DirectoryPerson[],{merge:false}>();
+ if(!roster.error || !["PGRST205","42P01"].includes(roster.error.code))return roster;
+ // Backward-compatible deployment before optional roster migration; only active staff and verified founder.
+ const legacy=await d.from("desk_access").select("id,username,role,profile,created_at,duties,founder").eq("banned",false).eq("suspended",false).limit(1000);
+ return {error:legacy.error,data:legacy.data?.filter(p=>p.founder||p.duties?.length).map(p=>({...p,joined_at:null,team_roles:p.duties||[],sort_order:0,featured:false})) as DirectoryPerson[]|undefined};
+}
 export async function loadState(
   page: string,
   id: string,
@@ -347,7 +357,7 @@ export async function loadState(
       ? Promise.resolve([] as State["chapters"])
       : cachedChapters(),
     cachedMetrics(),
-    ["profil", "ekip", "liderler", "talepler","haberler"].includes(page)
+    page === "ekip" ? directoryProfiles() : ["profil", "liderler", "talepler","haberler"].includes(page)
       ? d
           .from("desk_access")
           .select(page==="haberler"&&!id?"id,username,role,duties":"id,username,role,profile,created_at,duties")
@@ -396,7 +406,7 @@ export async function loadState(
     chapters: allChapters.filter((c) => itemById.has(c.book)),
     people: check(profiles).map((p) => ({
       ...p,
-      profile: !p.profile?{}:p.id === me
+      profile: !p.profile?{}:p.id === me && page !== "ekip"
         ? p.profile
         : p.profile.private === "Evet"
           ? {}
@@ -409,6 +419,17 @@ export async function loadState(
     shelf: {},
     progress: [],
   };
+  if(page==="ekip") {
+    const roster = check(profiles) as DirectoryPerson[];
+    const ids=roster.map(p=>p.id);
+    const contributions:{book:string;editor:string}[]=[];
+    for(let i=0;i<ids.length;i+=48) contributions.push(...check(await d.from("chapters").select("book,editor").in("editor",ids.slice(i,i+48)).lte("publish_at",new Date().toISOString()).limit(1000)));
+    s.people=s.people.map(person=>{
+      const p=roster.find(x=>x.id===person.id)!;
+      const projects=[...new Set([...items.filter(x=>x.kind==="manga"&&x.author===p.id).map(x=>x.id),...contributions.filter(x=>x.editor===p.id&&itemById.get(x.book)?.kind==="manga").map(x=>x.book)])];
+      return {id:person.id,username:person.username,role:p.founder?"Kurucu":p.role==="Kurucu"?"Üye":p.role,duties:person.duties,profile:person.profile,team:{roles:p.team_roles.flatMap(k=>badges[k]?[badges[k][0]]:[]),order:p.sort_order,featured:p.featured,joinedAt:p.joined_at||undefined,projects: p.profile?.private==="Evet"?[]:projects}};
+    });
+  }
   if(page==="manga"&&itemById.get(id)?.kind==="manga"){
     const {data}=await d.from("moe_matches").select("external,links,moe_sources!inner(name,enabled,publish)").eq("book",id).eq("decision","yes").eq("moe_sources.enabled",true).eq("moe_sources.publish",false).not("links","is",null)
     s.externalReaders=(data||[]).map(m=>({name:(m.moe_sources as unknown as {name:string}).name,links:externalLinks(m.external,m.links)})).filter(x=>x.links.length)

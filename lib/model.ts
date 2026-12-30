@@ -47,6 +47,7 @@ export type Person = {
   username: string;
   role: string;
   duties?: string[];
+  team?: {roles?:string[];order?:number;featured?:boolean;hidden?:boolean;joinedAt?:string;projects?:string[]};
   profile: Fields;
   banned?: boolean;
   created_at?: string;

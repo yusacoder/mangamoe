@@ -2,6 +2,7 @@
 import {StaffBadge} from "./StaffBadge";
 import Inbox from "./Inbox"
 import Leaderboard from "./Leaderboard";
+import Team from "./Team";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {publicProfileLinks} from "@/lib/public-profile-links";
@@ -85,9 +86,6 @@ export default function Account({
     member =
       !id || me?.username === id ? me : s.people.find((x) => x.username === id);
   const store = s.items.filter((x) => x.kind === "magaza");
-  const list = s.people
-    .filter((p) => p.role === "Kurucu"||p.duties?.length)
-    .sort((a, b) => Number(b.role === "Kurucu") - Number(a.role === "Kurucu"));
   const done = () => {
       router.refresh();
       notify("İşlem tamamlandı.");
@@ -102,18 +100,7 @@ export default function Account({
       fail();
     }
   }
-  if (page === "ekip")
-    return (
-      <div className="row">
-        {list.length ? (
-          list.map((p) => (
-            <div key={p.id} className="panel"><Link href={"/profil/" + p.username}>{p.username}</Link> · <StaffBadge person={p} full/></div>
-          ))
-        ) : (
-          <p>Ekip listesi henüz yayımlanmadı.</p>
-        )}
-      </div>
-    );
+  if (page === "ekip") return <Team people={s.people} items={s.items}/>;
   if (page === "magaza")
     return (
       <>

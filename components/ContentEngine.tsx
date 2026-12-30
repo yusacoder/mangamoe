@@ -1,11 +1,14 @@
 "use client";
 import { useState, useEffect } from "react";
+import { readerAddress } from "@/lib/content-engine/links";
 import { send } from "@/lib/client-data";
 import { type Item } from "@/lib/model";
 import styles from "./ContentEngine.module.css";
 type Dashboard = {
   scheduled: boolean;
   versions: number;
+  activeJobs: number;
+  failedJobs: number;
   sources: {
     id: string;
     name: string;
@@ -27,12 +30,19 @@ type Dashboard = {
     reasons: string[];
     found: number | null;
     gaps: number[];
+    issue: string | null;
+    available: number;
+    imported: number;
+    checked: string;
   }[];
   jobs: {
     id: string;
     source: string;
     state: string;
     task: string;
+    book: string;
+    due: string;
+    stage: string;
     result: string;
     attempts: number;
     updated: string;
@@ -44,6 +54,21 @@ const states: Record<string, string> = {
   done: "Tamamlandı",
   error: "Hata",
   cancelled: "İptal edildi",
+};
+const errors: Record<string, string> = {
+  "http-403": "Kaynak erişimi reddetti (403)",
+  "http-429": "Kaynak istek sınırına ulaştı",
+  empty: "Bölüm listesi çözümlenemedi",
+  protected: "Manuel bölüm korundu",
+  catalog: "Katalog okunamadı",
+  manifest: "Sayfa listesi geçersiz",
+  dns: "Alan adı çözümlenemedi",
+  timeout: "Zaman aşımı",
+  host: "Alan adı izin listesinde yok",
+  database: "Veritabanı işlemi başarısız",
+  pages: "Eksik veya mükerrer sayfa",
+  match: "Eşleşme doğrulanamadı",
+  validation: "Veri doğrulanamadı",
 };
 function ChapterLinks({ row }: { row: Dashboard["matches"][number] }) {
   const [links, set] = useState<string[]>(),
@@ -115,6 +140,13 @@ export default function ContentEngine({ books }: { books: Item[] }) {
   }
   if (!data)
     return <p role="status">{error || "İçerik verileri yükleniyor…"}</p>;
+  const visibleJobs = data.jobs.filter((j) =>
+    tab === "Hatalar"
+      ? j.state === "error"
+      : tab === "İş kuyruğu"
+        ? ["waiting", "running"].includes(j.state)
+        : true,
+  );
   const source = (id: string) => data.sources.find((s) => s.id === id)?.name;
   return (
     <section className={styles.center}>
@@ -130,16 +162,77 @@ export default function ContentEngine({ books }: { books: Item[] }) {
           </small>
         </div>
         <button disabled={busy} onClick={() => act("scan")}>
-          Tüm mangaları tara
+          Tüm mangaları tara ve aktar
         </button>
       </div>
       <nav>
-        {["Kaynaklar", "Eşleştirmeler", "İş kuyruğu"].map((t) => (
+        {[
+          "Genel bakış",
+          "Kaynaklar",
+          "Eşleştirmeler",
+          "Bulunan bölümler",
+          "İş kuyruğu",
+          "Hatalar",
+          "Eksik bölümler",
+          "İşlem geçmişi",
+          "Otomasyon",
+        ].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => select(t)}>
             {t}
           </button>
         ))}
       </nav>
+      {tab === "Genel bakış" && (
+        <>
+          <div className={styles.row}>
+            <div>
+              <strong>
+                {
+                  new Set(
+                    data.matches
+                      .filter((m) => m.decision === "yes")
+                      .map((m) => m.book),
+                  ).size
+                }{" "}
+                doğrulanmış seri
+              </strong>
+              <small>
+                {data.matches.reduce((n, m) => n + (m.found || 0), 0)} bölüm
+                kaydı · {data.versions} aktarılan sürüm
+              </small>
+            </div>
+            <div>
+              <strong>{data.activeJobs} bekleyen veya çalışan iş</strong>
+              <small>{data.failedJobs} geçmiş hata kaydı</small>
+            </div>
+          </div>
+          <p>
+            Katalog kaynakları özgün bölüm bağlantıları sağlar. Yalnızca
+            doğrulanmış sayfa listeleri Manga Moe okuyucusuna aktarılır.
+          </p>
+        </>
+      )}
+      {tab === "Otomasyon" && (
+        <>
+          <p>
+            Aktif kaynaklar altı saatte bir tarama sırasına girer. Otomasyonu
+            kaynak bazında yönetebilirsin.
+          </p>
+          {data.sources.map((s) => (
+            <div key={s.id} className={styles.row}>
+              <div>
+                {s.name} · {s.enabled ? "Aktif" : "Duraklatıldı"}
+              </div>
+              <button
+                disabled={busy}
+                onClick={() => act("toggle", { id: s.id, enabled: !s.enabled })}
+              >
+                {s.enabled ? "Duraklat" : "Sürdür"}
+              </button>
+            </div>
+          ))}
+        </>
+      )}
       {error && <p role="alert">{error}</p>}
       {tab === "Kaynaklar" && (
         <>
@@ -209,7 +302,9 @@ export default function ContentEngine({ books }: { books: Item[] }) {
           </details>
         </>
       )}
-      {tab === "Eşleştirmeler" && (
+      {["Eşleştirmeler", "Bulunan bölümler", "Eksik bölümler"].includes(
+        tab,
+      ) && (
         <>
           <input
             value={search}
@@ -218,6 +313,13 @@ export default function ContentEngine({ books }: { books: Item[] }) {
           />
           {data.matches.length === 0 && <p>Henüz eşleşme bulunmadı.</p>}
           {data.matches
+            .filter((m) =>
+              tab === "Eksik bölümler"
+                ? !!m.gaps?.length
+                : tab === "Bulunan bölümler"
+                  ? !!m.found
+                  : true,
+            )
             .filter((m) =>
               (m.title + " " + m.book)
                 .toLocaleLowerCase("tr")
@@ -247,11 +349,25 @@ export default function ContentEngine({ books }: { books: Item[] }) {
                     <small>
                       {m.reasons.join(", ")} ·{" "}
                       {m.decision === "yes"
-                        ? "Onaylandı"
+                        ? "Eşleşme doğrulandı"
                         : m.decision === "no"
                           ? "Reddedildi"
                           : "Aday"}
                     </small>
+                    <p>
+                      {m.imported || 0} aktarıldı ·{" "}
+                      {m.available
+                        ? m.available + " manifest kaydı"
+                        : m.found
+                          ? "Harici okuyucu · Sayfa manifesti yok"
+                          : "Bölüm listesi bekleniyor"}
+                    </p>
+                    {m.issue && (
+                      <p role="alert">{errors[m.issue] || m.issue}</p>
+                    )}
+                    {m.decision === "yes" && !!m.found && (
+                      <a href={"/manga/" + m.book}>Seriye git</a>
+                    )}
                     <details>
                       <summary>Karşılaştır</summary>
                       <p>
@@ -260,7 +376,11 @@ export default function ContentEngine({ books }: { books: Item[] }) {
                       </p>
                       <p>{book?.data.aliases}</p>
                       {m.external.startsWith("https://") && (
-                        <a href={m.external} target="_blank" rel="noreferrer">
+                        <a
+                          href={readerAddress(m.external)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
                           Kaynaktaki kaydı aç
                         </a>
                       )}
@@ -273,8 +393,27 @@ export default function ContentEngine({ books }: { books: Item[] }) {
                       )}
                     </details>
                   </div>
-                  <button disabled={busy} onClick={() => change("yes")}>
-                    Eşleştir
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      act("refresh", {
+                        book: m.book,
+                        source: m.source,
+                        external: m.external,
+                      })
+                    }
+                  >
+                    Yeniden tara
+                  </button>
+                  <button
+                    disabled={busy || m.decision === "yes"}
+                    onClick={() => change("yes")}
+                  >
+                    {m.decision === "yes"
+                      ? "Eşleştirildi"
+                      : m.available
+                        ? "Eşleştir ve aktar"
+                        : "Eşleştir"}
                   </button>
                   <button disabled={busy} onClick={() => change("no")}>
                     Reddet
@@ -284,28 +423,35 @@ export default function ContentEngine({ books }: { books: Item[] }) {
             })}
         </>
       )}
-      {tab === "İş kuyruğu" &&
-        (data.jobs.length ? (
-          data.jobs.map((j) => (
+      {["İş kuyruğu", "Hatalar", "İşlem geçmişi"].includes(tab) &&
+        (visibleJobs.length ? (
+          visibleJobs.map((j) => (
             <div className={styles.row} key={j.id}>
               <div>
                 <strong>
                   {source(j.source)} ·{" "}
-                  {j.task === "catalog" ? "Katalog" : "Bölüm"}
+                  {j.task === "catalog"
+                    ? "Katalog"
+                    : j.stage === "discovery"
+                      ? "Bölüm keşfi"
+                      : "Aktarım"}
                 </strong>
                 <small>
-                  {states[j.state]} · {j.attempts} deneme · {j.result} ·{" "}
+                  {j.book && j.book + " · "}
+                  {states[j.state]} · {j.attempts} deneme ·{" "}
+                  {errors[j.result] || j.result} ·{" "}
                   {new Date(j.updated).toLocaleString("tr-TR")}
                 </small>
               </div>
-              {j.state === "error" && (
-                <button
-                  disabled={busy}
-                  onClick={() => act("retry", { id: j.id })}
-                >
-                  Yeniden dene
-                </button>
-              )}
+              {j.state === "error" &&
+                !["http-403", "http-401", "protected"].includes(j.result) && (
+                  <button
+                    disabled={busy}
+                    onClick={() => act("retry", { id: j.id })}
+                  >
+                    Yeniden dene
+                  </button>
+                )}
               {["waiting", "running"].includes(j.state) && (
                 <button
                   disabled={busy}

@@ -116,7 +116,7 @@ export function parseNumber(label: string) {
   );
   if (!m) {
     if (
-      /^(ekstra bölüm|bonus chapter|special chapter|prologue|epilogue|one[- ]shot|omake|yan hikâye|sezon finali)$/u.test(
+      /^(ekstra(?: bölüm)?|bonus(?: chapter)?|special(?: chapter)?|prologue|epilogue|one[- ]shot|omake|yan hikâye|sezon finali)$/u.test(
         s,
       )
     )
@@ -180,6 +180,10 @@ export function chapterLinks(raw: string, base: string) {
   const prefix =
     u.pathname.replace("/sitemap-series/", "/seri/").replace(/\.xml$/, "") +
     "/";
+  if (u.hostname === "monomanga.com.tr") {
+    for (const m of raw.matchAll(/"slug":"(bolum-\d+(?:[.-]\d+)?)"/g))
+      links.add(u.origin + prefix + m[1]);
+  }
   for (const m of raw.matchAll(
     /<loc>\s*([^<\s]+)\s*<\/loc>|<a\s[^<>]*?\bhref=["']([^"']+)["']/gi,
   )) {
@@ -188,7 +192,7 @@ export function chapterLinks(raw: string, base: string) {
       if (
         target.origin === u.origin &&
         target.pathname.startsWith(prefix) &&
-        /^bolum[-/]\d+(?:[.-]\d+)?\/?$/.test(
+        /^(?:bolum[-/])?\d+(?:[.-]\d+)?\/?$/.test(
           target.pathname.slice(prefix.length),
         )
       )

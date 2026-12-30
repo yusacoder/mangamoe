@@ -79,3 +79,22 @@
     padding: 0 7px;
   }
 }
+.center p {
+  color: #c4c0ce;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.center p[role="alert"] {
+  color: #f6ca92;
+}
+.center a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+.center nav {
+  gap: 6px;
+}
+.center nav button {
+  padding-inline: 10px;
+}

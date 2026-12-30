@@ -3,6 +3,7 @@ export type Chapter = {
   id: string;
   book: string;
   num: number;
+  variant?:string;
   title: string;
   volume: string;
   created_at?: string;
@@ -54,7 +55,14 @@ export type Activity = {
   spoiler?: boolean;
   username?: string;
 };
+export const chapterOrder=(c:Chapter)=>{
+ const value=c.variant||String(c.num)
+ if(!/^\d+(?:\.\d+)?$/.test(value))return value==="prologue"?-1:10000001
+ const [main,part]=value.split(".")
+ return +main+Number(part||0)/100000
+}
 export type State = {
+  externalReaders?:{name:string;links:{url:string,label:string}[]}[];
   algorithm?: import("./algorithm").AlgorithmResult;
   items: Item[];
   chapters: Chapter[];

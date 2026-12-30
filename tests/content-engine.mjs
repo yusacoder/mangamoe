@@ -114,3 +114,28 @@ test("Reject unsafe transport and address literals before networking", async () 
   ])
     await assert.rejects(download(new URL(url), false));
 });
+import { externalLinks, readerAddress } from "../lib/content-engine/links.ts";
+test("External reader keeps original source, series and printed label", () => {
+  const base = "https://toontaku.com/sitemap-series/bleach.xml",
+    url = "https://toontaku.com/seri/bleach/bolum/";
+  assert.equal(readerAddress(base), "https://toontaku.com/seri/bleach");
+  assert.deepEqual(
+    externalLinks(base, [
+      url + "10.10",
+      url + "10.1",
+      url + "1",
+      url + "1",
+      "https://other.example/seri/bleach/bolum/2",
+      url + "../other",
+    ]).map((l) => l.label),
+    ["1", "10.1", "10.10"],
+  );
+  assert.deepEqual(externalLinks("https://example.org", [url + "1"]), []);
+  assert.deepEqual(
+    chapterLinks(
+      '<a href="/webtoon/test/3">',
+      "https://trmanga.com/webtoon/test",
+    ),
+    ["https://trmanga.com/webtoon/test/3"],
+  );
+});

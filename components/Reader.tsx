@@ -1,4 +1,5 @@
 "use client";
+import {chapterOrder} from "@/lib/model";
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -42,7 +43,7 @@ export default function Reader({
   cid: string;
   pages: Panel[];
 }) {
-  const chapters = s.chapters.filter((x) => x.book === book.id).sort((a,b)=>a.num-b.num),
+  const chapters = s.chapters.filter((x) => x.book === book.id).sort((a,b)=>chapterOrder(a)-chapterOrder(b)),
     ci = chapters.findIndex((x) => x.id === cid),
     last = pages.length - 1;
   const router = useRouter(),
@@ -449,7 +450,7 @@ export default function Reader({
             >
               {chapters.map((c) => (
                 <option key={c.id} value={c.id}>
-                  Bölüm {c.num}
+                  Bölüm {c.variant||c.num}
                 </option>
               ))}
             </select>

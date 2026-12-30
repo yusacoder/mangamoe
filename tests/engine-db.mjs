@@ -89,6 +89,33 @@ test("Leases, recovery, RLS, protected chapters, atomic URL publication and repl
       ["link:a", "link:b"],
     );
     assert.equal((await one("select sum(bytes)::int n from media")).n, 0);
+    for (const number of ["10.1", "10.10", "omake"]) {
+      assert.equal(
+        await release(
+          { ...payload, number, externalChapterId: "x" + number },
+          images,
+        ),
+        "published",
+      );
+    }
+    assert.equal(
+      (await one("select count(*)::int n from chapters where num=10.1")).n,
+      2,
+    );
+    await db.query("select moe_decide($1,'series','book','yes')", [j.source]);
+    const target = await one("select * from moe_claim()");
+    assert.equal(target.stage, "discovery");
+    assert.equal(target.payload.series, "series");
+    await db.exec(
+      "update moe_jobs set state='cancelled',lease=null where state='running'",
+    );
+    await assert.rejects(
+      one("select moe_release($1,$2,$3)", [
+        target.id,
+        target.lease,
+        JSON.stringify(images),
+      ]),
+    );
   } finally {
     await db.close();
   }

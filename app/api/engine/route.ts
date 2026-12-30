@@ -89,52 +89,69 @@ export const POST = post(async (v) => {
         .throwOnError();
       wake = true;
       break;
+    case "refresh":
     case "decide": {
-      const source = z.uuid().parse(v.source);
+      const choice =
+        v.op === "refresh" ? null : z.enum(["yes", "no"]).parse(v.decision);
       await d
-        .from("moe_matches")
-        .update({ decision: z.enum(["yes", "no"]).parse(v.decision) })
-        .match({
-          source,
-          external: str.parse(v.external),
-          book: slug.parse(v.book),
+        .rpc("moe_decide", {
+          src: z.uuid().parse(v.source),
+          ext: str.parse(v.external),
+          target: slug.parse(v.book),
+          choice,
         })
         .throwOnError();
-      await d
-        .from("moe_sources")
-        .update({ due: now })
-        .eq("id", source)
-        .throwOnError();
-      wake = true;
+      wake = choice !== "no";
       break;
     }
     default:
       throw Error();
   }
   if (wake) after(work);
-  const [sources, matches, jobs, versions] = await Promise.all([
-    d
-      .from("moe_sources")
-      .select("id,name,url,enabled,publish,entries,checked,duration_ms")
-      .order("name"),
-    d
-      .from("moe_matches")
-      .select(
-        "source,external,book,title,meta,score,reasons,decision,found,gaps",
-      )
-      .order("score", { ascending: false })
-      .limit(500),
-    d
-      .from("moe_jobs")
-      .select("id,source,task,state,result,attempts,updated")
-      .order("updated", { ascending: false })
-      .limit(80),
-    d.from("moe_versions").select("chapter", { head: true, count: "exact" }),
-  ]);
-  if (versions.error) throw Error();
+  const [sources, matches, jobs, versions, editions, activeJobs, failedJobs] =
+    await Promise.all([
+      d
+        .from("moe_sources")
+        .select("id,name,url,enabled,publish,entries,checked,duration_ms")
+        .order("name"),
+      d
+        .from("moe_matches")
+        .select(
+          "source,external,book,title,meta,score,reasons,decision,found,gaps,issue,available,checked",
+        )
+        .order("score", { ascending: false })
+        .limit(500),
+      d
+        .from("moe_jobs")
+        .select("id,source,task,state,result,attempts,updated,stage,book,due")
+        .order("updated", { ascending: false })
+        .limit(80),
+      d.from("moe_versions").select("chapter", { head: true, count: "exact" }),
+      d.from("moe_version_counts").select("*"),
+      d
+        .from("moe_jobs")
+        .select("id", { head: true, count: "exact" })
+        .in("state", ["waiting", "running"]),
+      d
+        .from("moe_jobs")
+        .select("id", { head: true, count: "exact" })
+        .eq("state", "error"),
+    ]);
+  if (versions.error || activeJobs.error || failedJobs.error) throw Error();
   return {
     sources: check(sources),
-    matches: check(matches),
+    matches: check(matches).map((m) => ({
+      ...m,
+      imported:
+        check(editions).find(
+          (v) =>
+            v.source === m.source &&
+            v.series === m.external &&
+            v.book === m.book,
+        )?.total ?? 0,
+    })),
+    activeJobs: activeJobs.count,
+    failedJobs: failedJobs.count,
     jobs: check(jobs),
     versions: versions.count,
     scheduled: !!process.env.CRON_SECRET,

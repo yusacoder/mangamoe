@@ -1,3 +1,4 @@
+import {externalLinks} from "./content-engine/links";
 import {groupVotes,unpack} from "./requests";
 import { resolveSources } from "./sources";
 import "server-only";
@@ -208,7 +209,7 @@ export const content = cache(async () =>
 async function fetchChapters(book?: string) {
   let query = db()
     .from("chapters")
-    .select("id,book,num,title,volume,created_at")
+    .select("id,book,num,variant,title,volume,created_at")
     .lte("publish_at", new Date().toISOString())
     .order("num")
     .limit(1000);
@@ -353,6 +354,10 @@ export async function loadState(
     shelf: {},
     progress: [],
   };
+  if(page==="manga"&&itemById.get(id)?.kind==="manga"){
+    const {data}=await d.from("moe_matches").select("external,links,moe_sources!inner(name,enabled,publish)").eq("book",id).eq("decision","yes").eq("moe_sources.enabled",true).eq("moe_sources.publish",false).not("links","is",null)
+    s.externalReaders=(data||[]).map(m=>({name:(m.moe_sources as unknown as {name:string}).name,links:externalLinks(m.external,m.links)})).filter(x=>x.links.length)
+  }
   if (page === "liderler") {
     const points = check(await d.from("ranking").select("*"));
     for (const person of s.people) {

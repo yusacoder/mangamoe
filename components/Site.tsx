@@ -1,4 +1,5 @@
 "use client";
+import {chapterOrder} from "@/lib/model";
 import Journal, {NewsCard} from "./Journal"
 import Loading from "./Loading";
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type ReactNode, type CSSProperties, type ComponentProps } from "react";
@@ -220,7 +221,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
         {data.slice(0, max).map((x, i) => {
           if(mode==="news") return <NewsCard key={x.id} item={x}/>;
           const c = mode === "latest"
-            ? [...part(x)].sort((a,b)=>(b.created_at || "").localeCompare(a.created_at || "") || b.num-a.num)[0]
+            ? [...part(x)].sort((a,b)=>(b.created_at || "").localeCompare(a.created_at || "") || chapterOrder(b)-chapterOrder(a))[0]
             : part(x).at(-1),
             p = progress(x);
           return (
@@ -228,9 +229,9 @@ export default function Site({ initial, page, id, admin, children }: Props) {
               <CatalogLink intent={mode !== "resume" && mode !== "latest"} href={mode === "resume" ? start(x) : mode === "latest" && c ? read(x.id,c.id) : link(x)}>
                 <div className="cover">
                   <DeferredCover src={art(x.data.cover)} priority={!!page && i<2}/>
-                  {mode === "latest" && c && <b>Bölüm {c.num}</b>}
+                  {mode === "latest" && c && <b>Bölüm {c.variant||c.num}</b>}
                   {!page && mode !== "latest" && c && (
-                    <b>Bölüm {c.num}</b>
+                    <b>Bölüm {c.variant||c.num}</b>
                   )}
                   {(x.stars || x.data.score) && (
                     <small title={x.stars ? "Moe üye puanı" : "MAL puanı"}>
@@ -515,8 +516,8 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                 </dl>
                 <div className={detailStyles.actions}>
                   {!!chapters.length && <Link className="btn" href={start(item)}><BookOpen /> {progress(item) ? "Kaldığın yerden devam et" : "İlk bölümü oku"}</Link>}
-                  {!!chapters.length && progress(item) && <Link className="btn ghost" href={read(id,[...chapters].sort((a,b)=>a.num-b.num)[0].id)}>İlk bölüm</Link>}
-                  {chapters.length > 1 && <Link className="btn ghost" href={read(id,[...chapters].sort((a,b)=>b.num-a.num)[0].id)}>Son bölüm</Link>}
+                  {!!chapters.length && progress(item) && <Link className="btn ghost" href={read(id,[...chapters].sort((a,b)=>chapterOrder(a)-chapterOrder(b))[0].id)}>İlk bölüm</Link>}
+                  {chapters.length > 1 && <Link className="btn ghost" href={read(id,[...chapters].sort((a,b)=>chapterOrder(b)-chapterOrder(a))[0].id)}>Son bölüm</Link>}
                   <button className="btn ghost" aria-pressed={s.shelf[id] === "Favorilerim"} onClick={()=>list(item,s.shelf[id] === "Favorilerim" ? "" : "Favorilerim")}><Bookmark /> {s.shelf[id] === "Favorilerim" ? "Favorilerimde" : "Favorilere ekle"}</button>
                   <select aria-label="Okuma listesi" value={s.shelf[id] || ""} onChange={(e)=>list(item,e.target.value)}><option value="">{s.shelf[id] ? "Listeden çıkar" : "Okuma listesine ekle"}</option>{shelves.map(x=><option key={x}>{x}</option>)}</select>
                   {share}
@@ -530,9 +531,10 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                 <input type="search" aria-label="Bölüm ara" placeholder="Bölüm ara" value={term} onChange={(e)=>search(e.target.value)}/>
                 <select aria-label="Cilt" value={volume} onChange={(e)=>vol(e.target.value)}><option value="">Tüm ciltler</option>{[...new Set(chapters.map(c=>c.volume))].filter(Boolean).map(x=><option key={x} value={x}>Cilt {x}</option>)}</select>
               </div>
-              {chapters.filter(c=>(!volume || c.volume === volume) && fold(c.num+" "+c.title).includes(fold(term))).sort((a,b)=>newest?b.num-a.num:a.num-b.num).map(c=><Link className={"entry "+detailStyles.chapter} key={c.id} href={read(id,c.id)}><BookOpen size={19}/><span><strong>Bölüm {c.num}</strong>{c.title && <small>{c.title}</small>}</span>{s.progress.some(p=>p.chapter===c.id) && <Check aria-label="Okuma kaydı"/>}<ChevronRight /></Link>)}
-              {!chapters.filter(c=>(!volume || c.volume === volume) && fold(c.num+" "+c.title).includes(fold(term))).length && <p className="empty">{chapters.length ? "Aramana uygun bölüm bulunamadı." : "Henüz yayımlanmış bölüm yok."}</p>}
+              {chapters.filter(c=>(!volume || c.volume === volume) && fold((c.variant||c.num)+" "+c.title).includes(fold(term))).sort((a,b)=>newest?chapterOrder(b)-chapterOrder(a):chapterOrder(a)-chapterOrder(b)).map(c=><Link className={"entry "+detailStyles.chapter} key={c.id} href={read(id,c.id)}><BookOpen size={19}/><span><strong>Bölüm {c.variant||c.num}</strong>{c.title && <small>{c.title}</small>}</span>{s.progress.some(p=>p.chapter===c.id) && <Check aria-label="Okuma kaydı"/>}<ChevronRight /></Link>)}
+              {!chapters.filter(c=>(!volume || c.volume === volume) && fold((c.variant||c.num)+" "+c.title).includes(fold(term))).length && <p className="empty">{chapters.length ? "Aramana uygun bölüm bulunamadı." : s.externalReaders?.length?"Manga Moe’da yerel bölüm yok. Aşağıdan kaynağında okuyabilirsin.":"Henüz yayımlanmış bölüm yok."}</p>}
             </section>
+            {s.externalReaders?.map(r=><ExternalReader key={r.name} {...r}/>)}
             {s.online&&<ReviewsWhenVisible book={item.id} user={me}/>}
             {row("Benzer Mangalar",similar([item]))}
           </div>
@@ -578,7 +580,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
             {[...s.chapters].sort((a,b)=>(b.created_at || "").localeCompare(a.created_at || "")).slice(0,limit).map(chapter => {
               const book = bookMap.get(chapter.book);
               return book ? <Link className="entry moe-chapter-link" key={chapter.book+chapter.id} href={read(chapter.book,chapter.id)}>
-                <BookOpen aria-hidden="true" size={22}/><span><strong>{book.data.title}</strong><small>Bölüm {chapter.num}{chapter.title?" · "+chapter.title:""}</small></span><ChevronRight size={18}/>
+                <BookOpen aria-hidden="true" size={22}/><span><strong>{book.data.title}</strong><small>Bölüm {chapter.variant||chapter.num}{chapter.title?" · "+chapter.title:""}</small></span><ChevronRight size={18}/>
               </Link> : null;
             })}
             {!s.chapters.length && <p className="empty">Henüz yayımlanmış bölüm yok. <Link href="/mangalar">Kataloğu keşfet.</Link></p>}
@@ -954,4 +956,21 @@ function Hero({
       )}
     </section>
   );
+}
+
+function ExternalReader({name,links}:{name:string;links:{label:string,url:string}[]}){
+ const [query,setQuery]=useState("")
+ const [limit,more]=useState(20)
+ const rows=links.filter(l=>l.label.includes(query.trim())).reverse()
+ return <section className={detailStyles.chapters}>
+ <div className="head"><h2>{name} · {links.length} harici bölüm</h2></div>
+ <p>Bağlantılar {name} sitesinde yeni sekmede açılır.</p>
+ <div className={"filters "+detailStyles.filters}>
+ <a className="btn" href={links[0].url} target="_blank" rel="noopener noreferrer">Kaynağında oku <ArrowUpRight size={16}/></a>
+ <input type="search" aria-label="Harici bölüm ara" placeholder="Bölüm numarası" value={query} onChange={e=>{setQuery(e.target.value);more(20)}}/>
+ </div>
+ {rows.slice(0,limit).map(l=><a key={l.url} href={l.url} className={"entry "+detailStyles.chapter} target="_blank" rel="noopener noreferrer"><BookOpen size={19}/><span>Bölüm {l.label}</span><ArrowUpRight size={18}/></a>)}
+ {!rows.length&&<p>Bu numarayla eşleşen bölüm yok.</p>}
+ {rows.length>limit&&<button className="chip" onClick={()=>more(limit+40)}>Daha fazla göster</button>}
+ </section>
 }

@@ -48,7 +48,7 @@ try {
    return {box:b.toJSON(),bg:s.backgroundColor,blur:s.backdropFilter||s.webkitBackdropFilter,viewW:innerWidth,viewH:innerHeight,bodyW:document.documentElement.scrollWidth,links:[...d.querySelectorAll("a")].map(a=>({box:a.getBoundingClientRect().toJSON(),icon:a.querySelector(".dock-icon").getBoundingClientRect().toJSON(),label:getComputedStyle(a.querySelector(".dock-label")).opacity}))};
  });
  await p.goto(base,{waitUntil:"domcontentloaded"});await p.locator(".hero").waitFor();await p.evaluate(()=>document.fonts.ready);
- for(const width of [320,360,375,390,393,414,430,480,768,820]){
+ for(const width of (process.env.DOCK_SMOKE==="1"?[390]:[320,360,375,390,393,414,430,480,768,820])){
    await p.setViewportSize({width,height:width>480?900:844});
    await scroll(0);await settled(false);
    const top=await dimensions();
@@ -109,16 +109,19 @@ try {
  // signed-in comment composer. Neither writes real user data.
  let input=p.getByRole("textbox",{name:"Bu manga hakkında ne düşünüyorsun?"});
  if(process.env.WEBKIT==="1"){
-  await context.clearCookies();await p.goto(base+"/profil",{waitUntil:"domcontentloaded"});
+  await context.clearCookies();await p.goto(base+"/profil",{waitUntil:"networkidle"});
+  await scroll(100);await settled(true);await scroll(0);await settled(false);
   input=p.locator('input[type="email"]');
  }
  await input.focus();
- await p.evaluate(()=>{window.__qaHeight=innerHeight-75;Object.defineProperty(visualViewport,"height",{configurable:true,get:()=>window.__qaHeight});visualViewport.dispatchEvent(new Event("resize"));});
+ await p.waitForTimeout(250);
+ assert.ok(await input.evaluate(el=>document.activeElement===el),"text input focus retained after hydration");
+ await p.evaluate(wpe=>{window.__qaHeight=innerHeight-75;Object.defineProperty(visualViewport,"height",{configurable:true,get:()=>window.__qaHeight});visualViewport.dispatchEvent(new Event("resize"));if(wpe)window.dispatchEvent(new Event("resize"));},process.env.WEBKIT==="1");
  await p.waitForTimeout(100);assert.equal(await dock.getAttribute("data-keyboard"),"false");
- await p.evaluate(()=>{window.__qaHeight=innerHeight-280;visualViewport.dispatchEvent(new Event("resize"));});
+ await p.evaluate(wpe=>{window.__qaHeight=innerHeight-280;visualViewport.dispatchEvent(new Event("resize"));if(wpe)window.dispatchEvent(new Event("resize"));},process.env.WEBKIT==="1");
  await p.waitForFunction(()=>document.querySelector(".dock").dataset.keyboard==="true");
  await p.waitForFunction(()=>getComputedStyle(document.querySelector(".dock")).visibility==="hidden");
- await p.evaluate(()=>{document.activeElement.blur();delete visualViewport.height;visualViewport.dispatchEvent(new Event("resize"));});
+ await p.evaluate(wpe=>{document.activeElement.blur();delete visualViewport.height;visualViewport.dispatchEvent(new Event("resize"));if(wpe)window.dispatchEvent(new Event("resize"));},process.env.WEBKIT==="1");
  await p.waitForFunction(()=>document.querySelector(".dock").dataset.keyboard==="false");await p.waitForFunction(()=>getComputedStyle(document.querySelector(".dock")).visibility==="visible");
  console.log(process.env.WEBKIT==="1"?"login keyboard and toolbar-sized reduction PASS (simulated)":"comment keyboard and toolbar-sized reduction PASS (simulated)");
  for(const path of ["/haberler","/gecmis","/profil","/bildirimler","/talepler","/yardim"]){

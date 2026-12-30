@@ -9,7 +9,9 @@ export function dockCollapsed(scrollY: number, previous: boolean): boolean {
 // Only a focused text-entry control AND a substantial viewport reduction
 // count as a keyboard. Browser toolbars and pinch zoom alone do not count.
 export function dockKeyboardOpen(focused: boolean, baseline: number, height: number, scale: number): boolean {
-  return focused && Math.abs(scale - 1) < 0.05 && baseline - height >= 140;
+  // Normalize by visual viewport scale: magnification by itself should
+  // not look like lost screen space, including Safari focus auto-zoom.
+  return focused && baseline - height * Math.max(1, scale) >= 140;
 }
 
 export function dockActivePage(page: string): string {

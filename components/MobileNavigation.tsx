@@ -37,33 +37,38 @@ export default function MobileNavigation({page,admin}:{page:string;admin:boolean
         previousWidth=window.innerWidth;
         baseline=window.innerHeight;
       }
-      if(!focused&&Math.abs(scale-1)<0.05)baseline=Math.max(height,window.innerHeight);
-      else if(Math.abs(scale-1)<0.05)baseline=Math.max(baseline,window.innerHeight,height);
+      const normalizedHeight=height*Math.max(1,scale);
+      if(!focused)baseline=Math.max(normalizedHeight,window.innerHeight);
+      else baseline=Math.max(baseline,window.innerHeight,normalizedHeight);
       const keyboard=dockKeyboardOpen(focused,baseline,height,scale);
       if(element.dataset.keyboard!==String(keyboard))element.dataset.keyboard=String(keyboard);
     };
     const schedule=()=>{if(!frame)frame=window.requestAnimationFrame(update)};
+    // A keyboard can temporarily stall animation frames on WebKit. Viewport
+    // and focus changes are infrequent; handle them immediately. Scroll stays
+    // coalesced into a single animation-frame callback.
+    const syncNow=()=>{if(frame)window.cancelAnimationFrame(frame);update()};
     resync.current=schedule;
     update();
     window.addEventListener("scroll",schedule,{passive:true});
-    window.addEventListener("resize",schedule,{passive:true});
+    window.addEventListener("resize",syncNow,{passive:true});
     window.addEventListener("pageshow",schedule);
     window.addEventListener("popstate",schedule);
-    mobileQuery.addEventListener("change",schedule);
-    viewport?.addEventListener("resize",schedule,{passive:true});
-    document.addEventListener("focusin",schedule);
-    document.addEventListener("focusout",schedule);
+    mobileQuery.addEventListener("change",syncNow);
+    viewport?.addEventListener("resize",syncNow,{passive:true});
+    document.addEventListener("focusin",syncNow);
+    document.addEventListener("focusout",syncNow);
     return()=>{
       if(frame)window.cancelAnimationFrame(frame);
       resync.current=()=>{};
       window.removeEventListener("scroll",schedule);
-      window.removeEventListener("resize",schedule);
+      window.removeEventListener("resize",syncNow);
       window.removeEventListener("pageshow",schedule);
       window.removeEventListener("popstate",schedule);
-      mobileQuery.removeEventListener("change",schedule);
-      viewport?.removeEventListener("resize",schedule);
-      document.removeEventListener("focusin",schedule);
-      document.removeEventListener("focusout",schedule);
+      mobileQuery.removeEventListener("change",syncNow);
+      viewport?.removeEventListener("resize",syncNow);
+      document.removeEventListener("focusin",syncNow);
+      document.removeEventListener("focusout",syncNow);
     };
   },[]);
   // Recheck the actual scroll position after Next's route changes/restoration,

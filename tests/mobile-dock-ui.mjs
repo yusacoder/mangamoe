@@ -36,6 +36,8 @@ try {
  const scroll=async(y)=>{await p.evaluate(y=>scrollTo(0,y),y);};
  const settled=async(collapsed)=>{
   await waitState(collapsed);
+  // Wait for all CSS transitions, not just the rounded height in a mid-frame.
+  await p.waitForTimeout(390);
   await p.waitForFunction(c=>{
    const d=document.querySelector(".dock"),b=d.getBoundingClientRect();
    return Math.abs(b.height-(c?54:70))<.05 && [...d.querySelectorAll(".dock-label")].every(l=>Number(getComputedStyle(l).opacity)===(c?0:1)) && [...d.querySelectorAll(".dock-icon")].every(el=>{const i=el.getBoundingClientRect();return Math.abs(i.y+i.height/2-(b.y+b.height/2-(c?0:9)))<.5;});

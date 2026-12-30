@@ -34,6 +34,9 @@ export type Progress = {
   marks: number[];
   seen: number[];
   seconds: number;
+  readerType?: "panel";
+  label?: string;
+  nextLabel?: string | null;
   totalPages?: number;
   completed?: boolean;
   hidden?: boolean;

@@ -5,17 +5,19 @@ import { download } from "@/lib/validate";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import Strip from "./Strip";
+import {signPanelProgress} from "@/lib/panel-progress-ticket";
 export const metadata = {
   robots: { index: false, follow: false },
   title: "Bölüm oku · Manga Moe",
 };
 export default async function Panels({
-  params,
+  params,searchParams,
 }: {
   params: Promise<{ book: string; label: string }>;
+  searchParams:Promise<{restart?:string}>;
 }) {
   const { book, label } = await params;
-  if (!/^[\w-]+$/.test(book) || !/^\d+(?:[.-]\d+)?$/.test(label)) notFound();
+  if (!/^[\w-]+$/.test(book) || !/^\d+(?:[.-]\d+)?$/.test(label) || label.length>32) notFound();
   const [cfg, actor] = await Promise.all([freshSettings(), identity()]);
   if (cfg.maintenance === "Evet" && !actor.owner)
     return <main className="wrap">Bakım sürüyor.</main>;
@@ -68,6 +70,17 @@ export default async function Panels({
   }
   const path = (n: number) =>
     links[n] ? "/paneller/" + book + "/" + links[n].label : "";
+  const member=actor.user?.id;
+  let ticket:string|undefined,savedPage:number|undefined,savedTime:number|undefined,cutoff=0;
+  if(member&&urls.length){
+    const [history,deleted]=await Promise.all([
+      d.from("panel_reading_progress").select("page,event_ms").eq("member",member).eq("book",book).eq("label",label).eq("link",source).maybeSingle(),
+      d.from("reading_cutoff").select("deleted_at").eq("member",member).eq("book",book).maybeSingle()
+    ]);
+    if(history.error||deleted.error)throw Error("database");
+    savedPage=history.data?.page;savedTime=history.data?.event_ms;cutoff=deleted.data?.deleted_at||0;
+    ticket=signPanelProgress({member,book,label,link:source,total:urls.length,nextLabel:links[i+1]?.label??null,nextLink:links[i+1]?.url??null});
+  }
   return (
     <Strip
       key={book + ":" + label}
@@ -77,6 +90,7 @@ export default async function Panels({
       urls={urls}
       prev={path(i - 1)}
       next={path(i + 1)}
+      member={member} ticket={ticket} savedPage={savedPage} savedTime={savedTime} cutoff={cutoff} restart={(await searchParams).restart==="1"}
     />
   );
 }

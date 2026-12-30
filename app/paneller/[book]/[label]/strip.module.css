@@ -32,8 +32,7 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.bar small,
-.end > a:last-child {
+.bar small {
   color: #c4b5fd;
 }
 .bar select {

@@ -75,7 +75,6 @@ export default async function Panels({
       book={book}
       label={label}
       urls={urls}
-      source={source}
       prev={path(i - 1)}
       next={path(i + 1)}
     />

@@ -11,7 +11,6 @@ function Panel({ url, n }: { url: string; n: number }) {
         Sayfa {n} yüklenemedi · Tekrar dene
       </button>
     );
-  // eslint-disable-next-line @next/next/no-img-element
   return (
     <img
       src={url}
@@ -26,7 +25,6 @@ export default function Strip({
   book,
   label,
   urls,
-  source,
   prev,
   next,
 }: {
@@ -34,7 +32,6 @@ export default function Strip({
   book: string;
   label: string;
   urls: string[];
-  source: string;
   prev: string;
   next: string;
 }) {
@@ -74,7 +71,7 @@ export default function Strip({
         </Link>
         <div>
           <strong>{title}</strong>
-          <small>Bölüm {label} · Toontaku</small>
+          <small>Bölüm {label}</small>
         </div>
         {!!urls.length && (
           <select
@@ -118,9 +115,6 @@ export default function Strip({
             <ChevronRight />
           </Link>
         )}
-        <a href={source} target="_blank" rel="noopener noreferrer">
-          Kaynak · Toontaku
-        </a>
       </div>
     </main>
   );

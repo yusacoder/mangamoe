@@ -396,7 +396,7 @@ export async function loadState(
     }
   }
   if (me) {
-    const [progress, shelf, alerts, mal, gifts, cutoff] = await Promise.all([
+    const [progress, shelf, alerts, mal, gifts, cutoff, panelHistory] = await Promise.all([
       page === "oku" && chapterId
         ? d
             .from("progress")
@@ -420,10 +420,11 @@ export async function loadState(
         ? d.from("gifts").select("item").eq("member", me)
         : Promise.resolve({ data: [], error: null }),
       page==="oku"?d.from("reading_cutoff").select("deleted_at").eq("member",me).eq("book",id).maybeSingle():Promise.resolve({data:null,error:null}),
+      ["manga","gecmis"].includes(page)?d.rpc("moe_panel_history",{p_member:me,p_book:page==="manga"?id:null}):Promise.resolve({data:[],error:null}),
     ]);
     if(cutoff.error) throw Error("database");
     s.progressCutoff=cutoff.data?.deleted_at||0;
-    s.progress = check(progress).map((x: {data: State["progress"][number]}) => x.data);
+    s.progress = [...check(progress),...check(panelHistory)].map((x: {data: State["progress"][number]}) => x.data).sort((a,b)=>b.time-a.time);
     s.shelf = Object.fromEntries(
       check(shelf)
         .filter((x) => x.status)

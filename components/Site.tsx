@@ -141,7 +141,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   const validChapters = useMemo(()=>new Set(s.chapters.map(c=>c.id)),[s.chapters]);
   const progressMap = useMemo(()=>{
     const map=new Map<string,State["progress"][number]>();
-    if(s.user?.id===initial.user?.id)for(const p of s.progress)if(validChapters.has(p.chapter)&&!map.has(p.id))map.set(p.id,p);
+    if(s.user?.id===initial.user?.id)for(const p of s.progress)if((validChapters.has(p.chapter)||(!!s.user?.id&&p.readerType==="panel"&&p.label))&&!map.has(p.id))map.set(p.id,p);
     return map;
   },[s.progress,validChapters,s.user?.id,initial.user?.id]);
   const item = page==="haberler" ? news.find(x=>x.id===id) : bookMap.get(id);
@@ -154,20 +154,31 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   const part = (x:Item)=>chapterMap.get(x.id)||[];
   const nextChapter=(x:Item)=>{
     const p=(me||page==="gecmis")?progress(x):undefined,cs=[...part(x)].sort((a,b)=>chapterOrder(a)-chapterOrder(b));
+    if(p?.readerType==="panel")return p.completed&&p.nextLabel?{id:"panel:"+p.nextLabel,variant:p.nextLabel,num:p.nextLabel}:undefined;
     const idx=cs.findIndex(c=>c.id===p?.chapter);
     return p?.completed&&idx>=0?cs[idx+1]:undefined;
   };
+  const progressLabel=(x:Item,p:State["progress"][number])=>p.readerType==="panel"?p.label:(part(x).find(c=>c.id===p.chapter)?.variant||part(x).find(c=>c.id===p.chapter)?.num);
+  const progressHref=(x:Item,p:State["progress"][number],restart=false)=>(p.readerType==="panel"?"/paneller/"+x.id+"/"+encodeURIComponent(p.label||""):read(x.id,p.chapter))+(restart?"?restart=1":"");
   const start = (x: Item) => {
     const p=me||page==="gecmis"?progress(x):undefined;
+    if(p?.readerType==="panel"){
+      if(p.completed&&p.nextLabel)return "/paneller/"+x.id+"/"+encodeURIComponent(p.nextLabel)+"?restart=1";
+      return progressHref(x,p,!!p.completed);
+    }
     const c = nextChapter(x)?.id || p?.chapter || [...part(x)].sort((a,b)=>chapterOrder(a)-chapterOrder(b))[0]?.id;
-    return c ? read(x.id, c)+(p?.completed?"?restart=1":"") : link(x);
+    return c ? read(x.id, c)+(p?.completed?"?restart=1":"") : x.id===id&&panels?.length ? "/paneller/"+x.id+"/"+encodeURIComponent(panels[0].label):link(x);
   };
   async function manageProgress(x:Item,remove:boolean){
     if(remove&&!window.confirm("Bu manganın okuma geçmişi silinsin mi?"))return;
     try{
       if(me)await send(remove?"deleteProgress":"hideProgress",{id:x.id,expectedMember:me.id});
       else if(remove)save("progress",local<State["progress"]>("progress",[]).filter(p=>p.id!==x.id));
-      if(me&&remove)for(const c of part(x))localStorage.removeItem("moe:recent:"+me.id+c.id);
+      if(me&&remove){
+        for(const c of part(x))localStorage.removeItem("moe:recent:"+me.id+c.id);
+        const prefix="moe:recent:panel:"+me.id+":"+x.id+":";
+        for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key?.startsWith(prefix))localStorage.removeItem(key);}
+      }
       set(old=>old.user?.id!==me?.id?old:{...old,progress:remove?old.progress.filter(p=>p.id!==x.id):old.progress.map(p=>p.id===x.id?{...p,hidden:true}:p)});
       msg(remove?"Okuma geçmişi silindi.":"Devam listesinden kaldırıldı.");
     }catch{msg("İşlem tamamlanamadı.");}
@@ -272,14 +283,14 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                 <span>
                   {mode === "resume" && p && <BookOpen size={12} aria-hidden="true" />}
                   {mode === "resume" && p
-                    ? nextChapter(x) ? "Bölüm "+(nextChapter(x)?.variant||nextChapter(x)?.num)+" · Sıradaki bölüm" : "Bölüm "+(part(x).find(c=>c.id===p.chapter)?.variant||part(x).find(c=>c.id===p.chapter)?.num||"")+" · Sayfa " + (p.page + 1)+(p.totalPages?"/"+p.totalPages:"")
+                    ? nextChapter(x) ? "Bölüm "+(nextChapter(x)?.variant||nextChapter(x)?.num)+" · Sıradaki bölüm" : "Bölüm "+(progressLabel(x,p)||"")+" · Sayfa " + (p.page + 1)+(p.totalPages?"/"+p.totalPages:"")
                     : !page && x.kind === "manga"
                       ? [x.data.format, x.data.status].filter(Boolean).join(" · ") || split(x.data.genres).slice(0,2).join(" · ")
                       : x.data.category || split(x.data.genres).slice(0, 2).join(" · ")}
                 </span>
                   {mode==="resume" && p && <div className="resume-meta"><small suppressHydrationWarning>{p.completed&&!nextChapter(x)?"Güncelsin":readingAgo(p.time)}{p.totalPages&&!nextChapter(x)?" · %"+Math.min(100,Math.round((p.page+1)*100/p.totalPages)):""}</small>{p.totalPages&&<progress aria-label="Okuma ilerlemesi" value={nextChapter(x)?0:(p.completed?p.totalPages:p.page+1)} max={p.totalPages}/>}</div>}
               </CatalogLink>
-              {mode==="resume"&&p&&<details className="resume-menu"><summary aria-label="Okuma işlemleri">⋯</summary><div><Link href={link(x)}>Manga detayına git</Link><Link href={read(x.id,p.chapter)+"?restart=1"}>Bölümü baştan oku</Link>{!page&&me&&<button onClick={()=>manageProgress(x,false)}>Devam listesinden kaldır</button>}<button onClick={()=>manageProgress(x,true)}>Okuma geçmişini sil</button></div></details>}
+              {mode==="resume"&&p&&<details className="resume-menu"><summary aria-label="Okuma işlemleri">⋯</summary><div><Link href={link(x)}>Manga detayına git</Link><Link href={progressHref(x,p,true)}>Bölümü baştan oku</Link>{!page&&me&&<button onClick={()=>manageProgress(x,false)}>Devam listesinden kaldır</button>}<button onClick={()=>manageProgress(x,true)}>Okuma geçmişini sil</button></div></details>}
               {x.kind === "manga" && (
                 <button
                   className={"quick " + (s.shelf[x.id] ? "saved" : "")}
@@ -546,11 +557,10 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                   {[[ "Yazar",item.data.writer],["Çizer",item.data.artist],["Yayın yılı",item.data.year || item.data.start],["Çeviri",item.data.translation],["Ekip",item.data.team],["Bölüm",String(chapters.length||panels?.length||0)]].filter(([,v])=>v).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
                 </dl>
                 <div className={detailStyles.actions}>
-                  {!chapters.length && panels?.length ? <Link className="btn" href={"/paneller/"+id+"/"+panels[0].label}><BookOpen/> İlk bölümü oku</Link>:null}
-                  { !!chapters.length && <Link className="btn" href={start(item)}><BookOpen /> {me&&progress(item)?nextChapter(item)?"Sonraki bölümü oku":progress(item)?.completed?"Son bölümü tekrar oku":"Kaldığın yerden devam et":"İlk bölümü oku"}</Link>}
-                  {me&&progress(item)&&<small>Bölüm {part(item).find(c=>c.id===progress(item)?.chapter)?.variant||part(item).find(c=>c.id===progress(item)?.chapter)?.num} · Sayfa {(progress(item)?.page??0)+1}{progress(item)?.totalPages?"/"+progress(item)?.totalPages:""}</small>}
+                  { (!!chapters.length || !!panels?.length) && <Link className="btn" href={start(item)}><BookOpen /> {me&&progress(item)?nextChapter(item)?"Sonraki bölümü oku":progress(item)?.completed?"Son bölümü tekrar oku":"Kaldığın yerden devam et":"İlk bölümü oku"}</Link>}
+                  {me&&progress(item)&&<small>Bölüm {progress(item)&&progressLabel(item,progress(item)!)} · Sayfa {(progress(item)?.page??0)+1}{progress(item)?.totalPages?"/"+progress(item)?.totalPages:""}</small>}
                   {me&&progress(item)?.totalPages&&<div className="resume-meta"><progress aria-label="Okuma ilerlemesi" max={progress(item)?.totalPages} value={(progress(item)?.page??0)+1}/></div>}
-                  {!!chapters.length && me && progress(item) && <Link className="btn ghost" href={read(id,[...chapters].sort((a,b)=>chapterOrder(a)-chapterOrder(b))[0].id)}>İlk bölüm</Link>}
+                  {(!!chapters.length||!!panels?.length) && me && progress(item) && <Link className="btn ghost" href={chapters.length?read(id,[...chapters].sort((a,b)=>chapterOrder(a)-chapterOrder(b))[0].id):"/paneller/"+id+"/"+panels![0].label}>İlk bölüm</Link>}
                   {chapters.length > 1 && <Link className="btn ghost" href={read(id,[...chapters].sort((a,b)=>chapterOrder(b)-chapterOrder(a))[0].id)}>Son bölüm</Link>}
                   <button className="btn ghost" aria-pressed={s.shelf[id] === "Favorilerim"} onClick={()=>list(item,s.shelf[id] === "Favorilerim" ? "" : "Favorilerim")}><Bookmark /> {s.shelf[id] === "Favorilerim" ? "Favorilerimde" : "Favorilere ekle"}</button>
                   <select aria-label="Okuma listesi" value={s.shelf[id] || ""} onChange={(e)=>list(item,e.target.value)}><option value="">{s.shelf[id] ? "Listeden çıkar" : "Okuma listesine ekle"}</option>{shelves.map(x=><option key={x}>{x}</option>)}</select>
@@ -568,7 +578,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
               {chapters.filter(c=>(!volume || c.volume === volume) && fold((c.variant||c.num)+" "+c.title).includes(fold(term))).sort((a,b)=>newest?chapterOrder(b)-chapterOrder(a):chapterOrder(a)-chapterOrder(b)).map(c=><Link className={"entry "+detailStyles.chapter} key={c.id} href={read(id,c.id)}><BookOpen size={19}/><span><strong>Bölüm {c.variant||c.num}</strong>{c.title && <small>{c.title}</small>}</span>{me&&s.user?.id===initial.user?.id&&s.progress.some(p=>p.chapter===c.id)&&(s.progress.find(p=>p.chapter===c.id)?.completed?<small><Check size={14}/> Okundu</small>:<small>Sayfa {(s.progress.find(p=>p.chapter===c.id)?.page??0)+1}{s.progress.find(p=>p.chapter===c.id)?.totalPages?"/"+s.progress.find(p=>p.chapter===c.id)?.totalPages:""}</small>)}<ChevronRight /></Link>)}
               {!chapters.filter(c=>(!volume || c.volume === volume) && fold((c.variant||c.num)+" "+c.title).includes(fold(term))).length && <p className="empty">{chapters.length ? "Aramana uygun bölüm bulunamadı." : s.externalReaders?.length?"Harici bölümler aşağıda listeleniyor.":"Henüz yayımlanmış bölüm yok."}</p>}
             </section>}
-            {s.externalReaders?.map(r=><ExternalReader book={id} key={r.name} {...r}/>)}
+            {s.externalReaders?.map(r=><ExternalReader book={id} key={r.name} {...r} progress={me?s.progress.filter(p=>p.id===id&&p.readerType==="panel"):[]}/>)}
             {s.online&&<ReviewsWhenVisible book={item.id} user={me} canModerate={!!me&&s.canModerate}/>}
             {row("Benzer Mangalar",similar([item]))}
           </div>
@@ -992,7 +1002,7 @@ function Hero({
   );
 }
 
-function ExternalReader({book,name,links}:{book:string;name:string;links:{label:string,url:string}[]}){
+function ExternalReader({book,name,links,progress=[]}:{book:string;name:string;links:{label:string,url:string}[];progress?:State["progress"]}){
  const [query,setQuery]=useState("")
  const [limit,more]=useState(20)
  const direct=name==="Toontaku"
@@ -1003,7 +1013,7 @@ function ExternalReader({book,name,links}:{book:string;name:string;links:{label:
  <div className={"filters "+detailStyles.filters}>
  <input type="search" aria-label="Harici bölüm ara" placeholder="Bölüm numarası" value={query} onChange={e=>{setQuery(e.target.value);more(20)}}/>
  </div>
- {rows.slice(0,limit).map(l=>direct?<Link key={l.url} href={"/paneller/"+book+"/"+l.label} className={"entry "+detailStyles.chapter}><BookOpen size={19}/><span>Bölüm {l.label}</span><ChevronRight size={18}/></Link>:<a key={l.url} href={l.url} className={"entry "+detailStyles.chapter} target="_blank" rel="noopener noreferrer"><BookOpen size={19}/><span>Bölüm {l.label}</span><ArrowUpRight size={18}/></a>)}
+ {rows.slice(0,limit).map(l=>direct?<Link key={l.url} href={"/paneller/"+book+"/"+l.label} className={"entry "+detailStyles.chapter}><BookOpen size={19}/><span>Bölüm {l.label}</span>{progress.find(p=>p.label===l.label)&&<small>{progress.find(p=>p.label===l.label)?.completed?"Okundu":"Sayfa "+((progress.find(p=>p.label===l.label)?.page??0)+1)+"/"+progress.find(p=>p.label===l.label)?.totalPages}</small>}<ChevronRight size={18}/></Link>:<a key={l.url} href={l.url} className={"entry "+detailStyles.chapter} target="_blank" rel="noopener noreferrer"><BookOpen size={19}/><span>Bölüm {l.label}</span><ArrowUpRight size={18}/></a>)}
  {!rows.length&&<p>Bu numarayla eşleşen bölüm yok.</p>}
  {rows.length>limit&&<button className="chip" onClick={()=>more(limit+40)}>Daha fazla göster</button>}
  </section>

@@ -107,6 +107,15 @@ export const POST = post(async (v) => {
     await limit("reading:"+member,120,60);
     return { saved:check(await d.rpc("moe_save_progress",{p_member:member,p_data:data})) };
   }
+  if(op==="panelProgress"){
+    if(typeof v.expectedMember!=="string")throw Error("forbidden");
+    const {verifyPanelProgress}=await import("@/lib/panel-progress-ticket");
+    const t=verifyPanelProgress(v.ticket,member);
+    const page=z.int().min(0).max(t.total-1).parse(v.page);
+    const time=z.int().positive().parse(v.time);
+    await limit("reading:"+member,120,60);
+    return {saved:check(await d.rpc("moe_save_panel_progress",{p_member:member,p_book:t.book,p_label:t.label,p_link:t.link,p_total:t.total,p_page:page,p_time:time,p_next_label:t.nextLabel,p_next_link:t.nextLink}))};
+  }
   if(op==="hideProgress" || op==="deleteProgress"){
     if(typeof v.expectedMember!=="string") throw Error("forbidden");
     const book=slug.parse(v.id);

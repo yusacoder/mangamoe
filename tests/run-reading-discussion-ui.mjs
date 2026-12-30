@@ -9,6 +9,6 @@ try {
  let ready=false;
  for(let i=0;i<30;i++){try{if((await fetch('http://localhost:3198/')).ok){ready=true;break;}}catch{}await sleep(1000);}
  if(!ready)throw new Error('Local QA server unavailable');
- const test=spawn(process.execPath,['tests/reading-discussion-ui.mjs'],{env,stdio:'inherit'});
+ const test=spawn(process.execPath,[process.argv.includes('panel')?'tests/panel-reading-ui.mjs':'tests/reading-discussion-ui.mjs'],{env,stdio:'inherit'});
  const status=await new Promise(resolve=>test.on('exit',resolve));if(status!==0)process.exitCode=1;
 }finally{server.kill();}

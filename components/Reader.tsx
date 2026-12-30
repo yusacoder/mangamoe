@@ -75,6 +75,8 @@ export default function Reader({
   const progressFingerprint = useRef("");
   const remoteFingerprint = useRef("");
   const progressPending = useRef(false);
+  const observed = useRef(false);
+  const queuedExit = useRef(false);
   const analytics = useRef({opened:false, lastSend:0, seconds:0, seen:new Set<number>(), sentSeen:0, pending:false});
   const lastInteraction = useRef(0);
   const readingPaused = useRef(false);
@@ -117,30 +119,35 @@ export default function Reader({
     step = opts.mode === 2 ? 2 : 1;
   // Local bookmarks/position remain responsive. Only changed snapshots sync,
   // on the periodic batch or lifecycle exit, never on every scroll event.
-  const persist = useCallback((sync = false) => {
+  const persist = useCallback(function persistSnapshot(sync = false) {
     if (accountInvalidated.current) return;
+    if(member && !observed.current && !record.current.marks.length) return;
     const value = record.current;
     const fingerprint = JSON.stringify([value.page, value.offset, value.seen, value.seconds, value.marks]);
     if (progressFingerprint.current !== fingerprint) {
       progressFingerprint.current = fingerprint;
       const p = { ...value, time: Date.now() };
       record.current.time = p.time;
-      if (member) save("recent:" + member + cid, p);
+      if (member) save("recent:" + member + cid, {...p,pending:true});
       else save("progress", [p, ...local<Progress[]>("progress", []).filter(x => x.chapter !== cid)].slice(0,300));
     }
-    if (sync && member && !progressPending.current && remoteFingerprint.current !== fingerprint) {
+    if(sync && progressPending.current) queuedExit.current=true;
+    if (sync && member && (observed.current||value.marks.length>0) && !progressPending.current && remoteFingerprint.current !== fingerprint) {
       progressPending.current = true;
       remoteFingerprint.current = fingerprint;
       const data = { ...value };
       fetch("/api/mutate", {
         method:"POST", keepalive:true, headers:{"Content-Type":"application/json"},
         body:JSON.stringify({op:"progress",data,expectedMember:member}),
-      }).then(r=>{
+      }).then(async r=>{
         if (!r.ok) throw Error("progress");
+        await r.json();
+        const latest=local<(Progress&{pending?:boolean})|null>("recent:"+member+cid,null);
+        if(latest?.time===data.time)save("recent:"+member+cid,{...latest,pending:false});
       }).catch(()=>{
         if (remoteFingerprint.current === fingerprint) remoteFingerprint.current = "";
         msg("Konum bu cihaza kaydedildi.");
-      }).finally(()=>{progressPending.current=false;});
+      }).finally(()=>{progressPending.current=false;if(queuedExit.current){queuedExit.current=false;persistSnapshot(true);}});
     }
   },[cid,member,msg]);
 
@@ -186,11 +193,13 @@ export default function Reader({
   useEffect(() => {
     const saved = s.user ? s.progress : local<Progress[]>("progress", []),
       recent = s.user
-        ? local<Progress | null>("recent:" + s.user.id + cid, null)
+        ? local<(Progress&{pending?:boolean}) | null>("recent:" + s.user.id + cid, null)
         : null;
     const old = saved.find((x) => x.chapter === cid);
-    const p = recent && recent.time > (old?.time || 0) ? recent : old;
-    if (p) {
+    const p = recent?.pending && recent.time > Math.max(old?.time || 0,s.progressCutoff||0) ? recent : old;
+    const restart=new URLSearchParams(window.location.search).get("restart")==="1";
+    if(restart){record.current={...record.current,time:Date.now(),totalPages:pages.length};}
+    else if (p) {
       record.current = {...p,page:Math.min(Math.max(0,p.page),last),seen:p.seen.filter(i=>i>=0 && i<=last),marks:p.marks.filter(i=>i>=0 && i<=last)};
       mark(record.current.marks);
       setPage(record.current.page);
@@ -202,7 +211,7 @@ export default function Reader({
       clearTimeout(timer.current);
       clearTimeout(tapTimer.current);
     };
-  }, [s, cid, book, last]);
+  }, [s, cid, book, last, pages.length]);
   useLayoutEffect(() => {
     if (!ready) return;
     save("reader:" + book.data.format, opts);
@@ -263,6 +272,12 @@ export default function Reader({
         if(height>=Math.min(120,rect.height*0.25))visible.push(Number(figure.dataset.idx));
       }
       if(!visible.length || elapsed<0.75)return;
+      observed.current=true;
+      const center=window.innerHeight/2;
+      const candidates=[...visiblePanels.current].filter(el=>visible.includes(Number(el.dataset.idx)));
+      if(vertical&&candidates.length){const nearest=candidates.reduce((a,b)=>Math.abs(a.getBoundingClientRect().top+a.getBoundingClientRect().height/2-center)<=Math.abs(b.getBoundingClientRect().top+b.getBoundingClientRect().height/2-center)?a:b);const idx=Number(nearest.dataset.idx);record.current.page=idx;setPage(idx);}
+      record.current.totalPages=pages.length;
+      record.current.hidden=false;
       const a=analytics.current;
       for(const index of visible) if(Number.isInteger(index) && index>=0 && index<=last)a.seen.add(index);
       const p=record.current;
@@ -272,7 +287,8 @@ export default function Reader({
     };
     const batch=()=>{ if(currentVisible && !accountInvalidated.current){ persist(true); flushEngagement(); } };
     const sample=setInterval(tick,2000);
-    const flush=setInterval(batch,30000);
+    const flush=setInterval(batch,8000);
+    window.addEventListener("online",batch);
     const lifecycle=()=>{
       // Visibility and pagehide end a foreground session, and do not
       // count time spent waiting in a background/frozen tab.
@@ -289,13 +305,13 @@ export default function Reader({
     window.addEventListener("pagehide",exit);
     if(currentVisible)flushEngagement();
     return ()=>{
-      clearInterval(sample);clearInterval(flush);
+      clearInterval(sample);clearInterval(flush);window.removeEventListener("online",batch);
       for(const event of ["pointerdown","touchstart","keydown","wheel","scroll"])window.removeEventListener(event,interact,true);
       document.removeEventListener("visibilitychange",lifecycle);
       window.removeEventListener("pagehide",exit);
       exit();
     };
-  },[ready,persist,flushEngagement,last]);
+  },[ready,persist,flushEngagement,last,pages.length,vertical]);
   function scroll() {
     if (!vertical || !ready) return;
     const a = area.current!,
@@ -307,6 +323,7 @@ export default function Reader({
     }
     if (a.scrollTop + a.clientHeight >= a.scrollHeight - 2) best = last;
     const el = a.querySelector<HTMLElement>('[data-idx="' + best + '"]')!;
+    if(!el?.querySelector('[data-page-loaded="true"]'))return;
     record.current.offset = Math.max(
       0,
       Math.min(1, (y - el.offsetTop) / el.offsetHeight),

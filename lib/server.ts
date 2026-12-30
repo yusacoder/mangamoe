@@ -264,10 +264,33 @@ export async function algorithmData(cfg: Fields) {
 }
 // Request-local memoization only: the public layout and its page share their
 // authenticated inbox read, never a shared/persistent private-data cache.
-const ownAlerts = cache(async (member: string) =>
-  check(await db().from("alerts").select("id,body,seen,created_at,event").eq("member",member)
-    .order("created_at",{ascending:false}).limit(80)).map(a=>({...a,event:(a.event?.startsWith("request:")||/^chapter:[a-f0-9-]{36}:[a-z0-9-]+$/.test(a.event))?a.event:undefined})),
-);
+const ownAlerts = cache(async (member: string): Promise<State["alerts"]> => {
+  const d=db();
+  const alerts: State["alerts"] = check(await d.from("alerts").select("id,body,seen,created_at,event").eq("member",member)
+    .order("created_at",{ascending:false}).limit(80)).map(a=>({...a,event:(a.event?.startsWith("request:")||/^chapter:[a-f0-9-]{36}:[a-z0-9-]+$/.test(a.event)||/^manga-reply:[a-z0-9-]{1,100}:[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(a.event))?a.event:undefined}));
+  const events=alerts.filter(a=>a.event?.startsWith("manga-reply:"));
+  if(!events.length)return alerts;
+  const ids=[...new Set(events.flatMap(a=>a.event!.split(":").slice(2)))];
+  const {data:visible,error}=await d.from("manga_comment_list").select("id,member,book,parent,root,body,spoiler,deleted").in("id",ids);
+  // Fail closed: if moderation or visibility cannot be checked, retain only
+  // the generic notice, never an old comment excerpt.
+  if(error||!visible)return alerts;
+  const entries=visible.filter(r=>!r.deleted);
+  const parents=[...new Set(entries.flatMap(r=>r.parent?[r.parent]:[]))];
+  const parentRows=parents.length?await d.from("manga_comment_list").select("id,member,book,deleted").in("id",parents):{data:[],error:null};
+  if(parentRows.error)return alerts;
+  const idsByAuthor=[...new Set(entries.map(r=>r.member))];
+  const people=idsByAuthor.length?await d.from("members").select("id,profile").in("id",idsByAuthor).eq("banned",false):{data:[],error:null};
+  if(people.error)return alerts;
+  return alerts.map(a=>{
+    if(!a.event?.startsWith("manga-reply:"))return a;
+    const [,book,root,id]=a.event.split(":");
+    const reply=entries.find(x=>x.id===id&&x.book===book&&x.root===root);
+    if(!reply||!entries.some(x=>x.id===root&&x.book===book)||!parentRows.data?.some(p=>p.id===reply.parent&&p.member===member&&p.book===book&&!p.deleted))return a;
+    const profile=people.data?.find(x=>x.id===reply.member)?.profile;
+    return {...a,reply:{avatar:profile?.private!=="Evet"&&typeof profile?.avatar==="string"?profile.avatar:undefined,preview:reply.spoiler?"Spoiler içeriyor":typeof reply.body==="string"?reply.body.slice(0,120):undefined}};
+  });
+});
 export async function publicShellState() {
   const [cfg,actor] = await Promise.all([settings(), identity()]);
   return {
@@ -337,6 +360,7 @@ export async function loadState(
     config: { url, key, google: env.MOE_GOOGLE_ENABLED === "true", mal: !!malOAuthConfig(env) },
     user,
     access,
+    canModerate: actor.verified && access.includes("moderasyon"),
     trend,
     chapters: allChapters.filter((c) => itemById.has(c.book)),
     people: check(profiles).map((p) => ({
@@ -372,18 +396,19 @@ export async function loadState(
     }
   }
   if (me) {
-    const [progress, shelf, alerts, mal, gifts] = await Promise.all([
+    const [progress, shelf, alerts, mal, gifts, cutoff] = await Promise.all([
       page === "oku" && chapterId
         ? d
             .from("progress")
             .select("data")
             .eq("member", me)
             .eq("chapter", chapterId)
-        : d
+        : page==="" ? d.rpc("moe_home_progress",{p_member:me}) : d
             .from("progress")
             .select("data")
             .eq("member", me)
-            .order("updated_at", { ascending: false }),
+            .order("updated_at", { ascending: false })
+            .limit(page==="gecmis"?1000:300),
       page === "oku"
         ? Promise.resolve({ data: [], error: null })
         : d.from("shelf").select("book,status").eq("member", me),
@@ -394,8 +419,11 @@ export async function loadState(
       page === "profil" || page === "magaza"
         ? d.from("gifts").select("item").eq("member", me)
         : Promise.resolve({ data: [], error: null }),
+      page==="oku"?d.from("reading_cutoff").select("deleted_at").eq("member",me).eq("book",id).maybeSingle():Promise.resolve({data:null,error:null}),
     ]);
-    s.progress = check(progress).map((x) => x.data);
+    if(cutoff.error) throw Error("database");
+    s.progressCutoff=cutoff.data?.deleted_at||0;
+    s.progress = check(progress).map((x: {data: State["progress"][number]}) => x.data);
     s.shelf = Object.fromEntries(
       check(shelf)
         .filter((x) => x.status)
@@ -422,7 +450,7 @@ export async function loadState(
           .limit(100),
         d
           .from("manga_reviews")
-          .select("id,book,body,stars,created_at,updated_at", {
+          .select("id,book,stars,created_at,updated_at", {
             count: "exact",
           })
           .eq("member", me)
@@ -436,7 +464,7 @@ export async function loadState(
         reviews: reviews.count ?? 0,
       };
       s.profileComments = check(comments);
-      s.profileReviews = check(reviews);
+      s.profileReviews = check(reviews).map(r=>({...r,body:null}));
     }
   }
   if (["talepler", "profil"].includes(page) || (page === "haberler" && !!id)) {

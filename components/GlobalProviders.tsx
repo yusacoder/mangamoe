@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { type ShellSnapshot, type ShellSearchItem } from "@/lib/shell-state";
 import { parseShellConfig } from "@/lib/shell";
 import GlobalNavbar from "./GlobalNavbar";
@@ -16,6 +16,7 @@ export function useGlobalInbox(){return useContext(InboxContext)}
 
 export default function GlobalProviders({initial,children}:{initial:ShellSnapshot;children:ReactNode}){
   const [shell,setShell]=useState(initial),[items,setItems]=useState<ShellSearchItem[]>([]),[toast,notify]=useState(""),[footerVisible,setFooterVisible]=useState(false);
+  const router=useRouter();
   const pathname=usePathname()||"/";
   const page=pathname.split("/")[1]||"",adminPage=page==="yonetim";
   const maintenance=shell.settings.maintenance==="Evet"&&!shell.owner&&!["profil","yonetim"].includes(page);
@@ -41,15 +42,16 @@ export default function GlobalProviders({initial,children}:{initial:ShellSnapsho
   const member=shell.member,url=shell.config?.url,key=shell.config?.key;
   useEffect(()=>{
     if(!member||!url||!key)return;
-    let current=true,unsubscribe:undefined|(()=>void);
+    let current=true,unsubscribe:undefined|(()=>void),refreshTimer:ReturnType<typeof setTimeout>|undefined;
     import("@/lib/realtime-alerts").then(({subscribeAlerts})=>{
       if(!current)return;
       unsubscribe=subscribeAlerts({url,key},member,alert=>{
         setShell(old=>old.member!==member||old.alerts.some(x=>x.id===alert.id)?old:{...old,alerts:[alert,...old.alerts].slice(0,100)});
+        if("event" in alert && typeof alert.event==="string" && alert.event.startsWith("manga-reply:")){clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{if(current)router.refresh()},500);}
       });
     }).catch(()=>{});
-    return()=>{current=false;unsubscribe?.()};
-  },[member,url,key]);
+    return()=>{current=false;clearTimeout(refreshTimer);unsubscribe?.()};
+  },[member,url,key,router]);
   useEffect(()=>{
     if(!toast)return;
     const timeout=setTimeout(()=>notify(""),3200);

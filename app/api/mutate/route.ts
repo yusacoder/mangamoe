@@ -97,31 +97,21 @@ export const POST = post(async (v) => {
         chapter: uuid,
         page: z.int().min(0).max(499),
         offset: z.number().min(0).max(1),
-        time: z.number(),
+        time: z.int().positive(),
         seconds: z.int().nonnegative(),
         seen: z.array(z.int().min(0).max(499)).max(500),
         marks: z.array(z.int().nonnegative()).max(500),
       })
       .parse(v.data);
-    await publicItem(data.id);
-    check(
-      await d
-        .from("chapters")
-        .select("id")
-        .eq("id", data.chapter)
-        .eq("book", data.id)
-        .lte("publish_at", now)
-        .single(),
-    );
-    await d
-      .from("progress")
-      .upsert({
-        member,
-        chapter: data.chapter,
-        data: { ...data, time: Date.now() },
-        updated_at: now,
-      })
-      .throwOnError();
+    if(typeof v.expectedMember!=="string") throw Error("forbidden");
+    await limit("reading:"+member,120,60);
+    return { saved:check(await d.rpc("moe_save_progress",{p_member:member,p_data:data})) };
+  }
+  if(op==="hideProgress" || op==="deleteProgress"){
+    if(typeof v.expectedMember!=="string") throw Error("forbidden");
+    const book=slug.parse(v.id);
+    await limit("reading-manage:"+member,30,60);
+    check(await d.rpc("moe_manage_progress",{p_member:member,p_book:book,p_delete:op==="deleteProgress"}));
     return;
   }
   if (op === "stars") throw Error("forbidden");

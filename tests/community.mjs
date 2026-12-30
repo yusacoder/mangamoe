@@ -324,3 +324,56 @@ test("Normalized rank uses strong behavior, trend growth and personalized signal
     ["other"],
   );
 });
+
+test("Manga discussion migrates legacy text, separates ratings, enforces ownership boundaries", async (t)=>{
+ const db=new PGlite();
+ await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema storage;create function auth.uid() returns uuid language sql as 'select null::uuid';create table auth.users(id uuid primary key default gen_random_uuid(),email_confirmed_at timestamptz,raw_user_meta_data jsonb);create table storage.buckets(id text primary key,name text,public boolean,file_size_limit int,allowed_mime_types text[]);create table storage.objects(bucket_id text);alter table storage.objects enable row level security;`);
+ for(const migration of ["001_moe.sql","002_linked_pages.sql","003_profile_media.sql","005_community.sql"])await db.exec(readFileSync("supabase/migrations/"+migration,"utf8"));
+ await db.exec(`insert into auth.users(raw_user_meta_data) values ('{"username":"alpha"}'),('{"username":"beta"}');insert into items(id,kind,data,publish_at) values('one','manga','{}',now()),('two','manga','{}',now());insert into manga_reviews(member,book,stars,body) select id,'one',5,'Legacy review' from members where username='alpha';insert into review_helpful select m.id,r.id from members m cross join manga_reviews r where m.username='beta';`);
+ await db.exec(readFileSync("supabase/migrations/016_community_discussions.sql","utf8"));
+ const root=(await db.query("select id from manga_comments")).rows[0].id, alpha=(await db.query("select id from members where username='alpha'")).rows[0].id,beta=(await db.query("select id from members where username='beta'")).rows[0].id;
+ await t.test("One legacy discussion and one independent rating",async()=>{
+  assert.equal((await db.query("select body,likes from manga_comment_list")).rows[0].body,"Legacy review");
+  assert.equal((await db.query("select body,likes from manga_comment_list")).rows[0].likes,1);
+  assert.equal((await db.query("select body from review_list")).rows[0].body,null);
+  assert.equal((await db.query("select body from manga_reviews")).rows[0].body,"Legacy review");
+  await db.exec(`update manga_reviews set stars=4 where member='${alpha}'`);
+  assert.equal(Number((await db.query("select stars from review_public_metrics")).rows[0].stars),4);
+ });
+ let reply,nested;
+ await t.test("Nested reply notifications, same manga constraint, immutable relationship",async()=>{
+  reply=(await db.query(`insert into manga_comments(member,book,body,parent) values('${beta}','one','Reply','${root}') returning id,root`)).rows[0];
+  assert.equal(reply.root,root);
+  nested=(await db.query(`insert into manga_comments(member,book,body,parent,spoiler) values('${alpha}','one','Secret reply','${reply.id}',true) returning id,root`)).rows[0];
+  assert.equal(nested.root,root);
+  const alerts=(await db.query("select * from alerts where event like 'manga-reply:%'")).rows;
+  assert.equal(alerts.length,2);assert.ok(alerts.every(a=>!a.body.includes("Secret")));
+  await assert.rejects(db.exec(`insert into manga_comments(member,book,body,parent) values('${beta}','two','Wrong manga','${root}')`));
+  await assert.rejects(db.exec(`update manga_comments set parent='${nested.id}' where id='${root}'`));
+  assert.equal(Number((await db.query("select stars from review_public_metrics")).rows[0].stars),4);
+ });
+ await t.test("Duplicate id and reactions, restricted members, self-reply suppression",async()=>{
+  const same="99999999-9999-4999-8999-999999999999";
+  await db.exec(`insert into manga_comments(id,member,book,body,parent) values('${same}','${beta}','one','Own reply','${reply.id}')`);
+  await assert.rejects(db.exec(`insert into manga_comments(id,member,book,body,parent) values('${same}','${beta}','one','Duplicate','${reply.id}')`));
+  assert.equal((await db.query("select count(*)::int n from alerts where event like 'manga-reply:%'")).rows[0].n,2);
+  await db.exec(`insert into manga_comment_likes(member,comment) values('${alpha}','${reply.id}'),('${alpha}','${reply.id}') on conflict do nothing`);
+  assert.equal((await db.query(`select likes from manga_comment_list where id='${reply.id}'`)).rows[0].likes,1);
+  await db.exec(`insert into community_restrictions(member,reason) values('${beta}','test')`);
+  await assert.rejects(db.exec(`insert into manga_comments(member,book,body) values('${beta}','one','Restricted')`));
+  await db.exec(`delete from community_restrictions where member='${beta}';delete from manga_comments where id='${same}'`);
+ });
+ await t.test("Soft delete preserves reply thread and removes hidden text",async()=>{
+  await db.exec(`update manga_comments set deleted=true where id='${root}'`);
+  const r=(await db.query(`select body,replies from manga_comment_list where id='${root}'`)).rows[0];
+  assert.equal(r.body,null);assert.equal(r.replies,2);
+  assert.equal((await db.query("select body from review_list")).rows[0].body,null);
+  assert.equal((await db.query("select body from manga_reviews")).rows[0].body,"Legacy review");
+  await db.exec(`update manga_comments set hidden=true where id='${nested.id}'`);
+  assert.equal((await db.query(`select id from manga_comment_list where id='${nested.id}'`)).rows.length,0);
+ });
+ await t.test("Anon/authenticated cannot bypass the server",async()=>{
+  for(const role of ["anon","authenticated"]){await db.exec("set role "+role);await assert.rejects(db.exec("select * from manga_comments"));await assert.rejects(db.exec("select * from manga_comment_list"));await assert.rejects(db.exec("delete from manga_comment_likes"));await db.exec("reset role")}
+ });
+ await db.close();
+});

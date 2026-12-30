@@ -69,9 +69,8 @@ try{
  }
  await p.getByRole('button',{name:'Sosyal paneli kapat'}).click();
  await p.getByRole('button',{name:'Gizli okumayı aç'}).click();
- await p.getByRole('heading',{name:'Canlı Okuyanlar'}).waitFor();
+ await p.getByText('Gizli okuma etkin.',{exact:true}).waitFor();
  assert.equal(preferences.invisible,true);
- await p.getByRole('button',{name:'Sosyal paneli kapat'}).click();
  await p.goto(base+'/profil?sekme=social');
  await p.getByLabel('Gizli okumayı etkinleştir').uncheck();
  await p.getByLabel('Rahatsız Etme modu').check();
@@ -79,6 +78,10 @@ try{
  await p.getByRole('button',{name:'Değişiklikleri kaydet'}).click();
  await p.getByText('Gizlilik ayarların kaydedildi.').waitFor();
  assert.ok(Date.parse(preferences.dndUntil)>Date.now());assert.equal(preferences.invisible,false);
+ await p.getByLabel('Rahatsız Etme modu').uncheck();
+ await p.getByRole('button',{name:'Değişiklikleri kaydet'}).click();
+ await p.getByText('Geçerli durum: Rahatsız Etme kapalı.').waitFor();
+ assert.equal(preferences.dndUntil,null);
  await p.goto(base+'/bildirimler?sekme=social',{waitUntil:'domcontentloaded'});
  await p.getByRole('region',{name:'Tanışma istekleri'}).waitFor();
  await p.getByRole('button',{name:'Kabul Et'}).click();

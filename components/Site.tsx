@@ -41,7 +41,7 @@ const Community = dynamic(() => import("./Community"), { loading: () => <p role=
 const MangaReviews = dynamic(() => import("./CommunityFeedback").then(m=>m.MangaReviews), { ssr: false, loading: () => <p role="status">Değerlendirmeler yükleniyor…</p> });
 import detailStyles from "./MangaDetail.module.css";
 import { useGlobalActions, useGlobalInbox } from "./GlobalProviders";
-import { makeShellSnapshot } from "@/lib/shell-state";
+import { makeShellSnapshot, searchDescription } from "@/lib/shell-state";
 import SiteInformation, { informationPages } from "./SiteInformation";
 import { FORMATS } from "@/lib/catalog";
 import { heroAsset } from "@/lib/hero-assets";
@@ -189,7 +189,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   }, [initial]);
   useLayoutEffect(()=>{
     publish(makeShellSnapshot(initial),initial.items.filter(x=>x.kind==="manga"||x.kind==="haber").map(x=>({
-      id:x.id,kind:x.kind,title:x.data.title||"",cover:x.data.cover||"",
+      id:x.id,kind:x.kind,title:x.data.title||"",cover:x.data.cover||"",description:searchDescription(x.data),
       search:fold([x.data.title,x.data.aliases,x.data.genres,x.data.ja,x.data.en,x.data.original,x.data.writer,x.data.artist].join(" ")),href:link(x),
     })));
   },[initial,publish]);

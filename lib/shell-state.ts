@@ -1,6 +1,13 @@
 import type { Fields, Person, State } from "./model";
 import { supportEnabled } from "./support-toggle";
-export type ShellSearchItem = { id:string; kind:string; title:string; search:string; cover:string; href:string };
+export type ShellSearchItem = { id:string; kind:string; title:string; search:string; cover:string; description:string; href:string };
+// Keep the existing local search index compact; only use public catalog text.
+export function searchDescription(data: Fields): string {
+  const plain=(data.description || data.synopsis || "").replace(/<[^>]*>/g," ").replace(/&nbsp;|\s+/g," ").trim();
+  if(plain.length<=420)return plain;
+  const end=plain.lastIndexOf(" ",419);
+  return plain.slice(0,end>320?end:419).trimEnd()+"…";
+}
 type Config = {url:string;key:string};
 export type ShellSnapshot = {
   settings: Fields;

@@ -66,7 +66,10 @@ export default function GlobalNavbar({config,snapshot,items,notify}:{config:Shel
         {random}
       </>:<>
         <input autoFocus value={q} onChange={e=>query(e.target.value)} placeholder="Manga veya haber ara…" aria-label="Manga veya haber ara"/>
-        {results.map(item=><Link prefetch={false} className="entry" key={item.kind+":"+item.id} onClick={close} href={item.href}><img {...artImage(art(item.cover),"","80px",80,120)} alt="" loading="lazy" decoding="async"/>{item.title}</Link>)}
+        {results.map((item,index)=><Link prefetch={false} className="entry search-entry" key={item.kind+":"+item.id} onClick={close} href={item.href} aria-label={item.title} aria-describedby={"search-result-description-"+index}>
+          <span className="search-entry-art"><img {...artImage(art(item.cover),"","84px",84,126)} alt="" loading="lazy" decoding="async"/></span>
+          <span className="search-entry-copy"><strong className="search-entry-title">{item.title}</strong><span className="search-entry-description" id={"search-result-description-"+index}>{item.description||"Açıklama bulunmuyor."}</span></span>
+        </Link>)}
         {!results.length&&<p>{q?"Sonuç bulunamadı.":"Henüz aranabilir içerik yok."}</p>}
       </>}
     </div></div>}

@@ -1,10 +1,16 @@
 .center {
+  margin: 0;
+  width: 100%;
   min-width: 0;
   color: #f4f4f5;
   background: #0f0d14;
   padding: clamp(10px, 2vw, 24px);
   border-radius: 14px;
   overflow-wrap: anywhere;
+}
+/* Override the full-height site navbar within the content center. */
+.center > nav {
+  height: auto;
 }
 .center nav,
 .row,

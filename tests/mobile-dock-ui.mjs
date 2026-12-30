@@ -102,8 +102,15 @@ try {
  assert.equal(await dock.locator('a[aria-current="page"]').getAttribute("href"),"/mangalar");
  // Simulate the visualViewport changes a keyboard produces. Physical keyboard
  // and browser toolbar movement still require real-device testing.
- const textarea=p.getByRole("textbox",{name:"Bu manga hakkında ne düşünüyorsun?"});
- await textarea.focus();
+ // WPE WebKit does not reliably restore the synthetic auth cookie in this
+ // environment. Verify its actual login text input; Chromium verifies the
+ // signed-in comment composer. Neither writes real user data.
+ let input=p.getByRole("textbox",{name:"Bu manga hakkında ne düşünüyorsun?"});
+ if(process.env.WEBKIT==="1"){
+  await context.clearCookies();await p.goto(base+"/profil",{waitUntil:"domcontentloaded"});
+  input=p.locator('input[type="email"]');
+ }
+ await input.focus();
  await p.evaluate(()=>{window.__qaHeight=innerHeight-75;Object.defineProperty(visualViewport,"height",{configurable:true,get:()=>window.__qaHeight});visualViewport.dispatchEvent(new Event("resize"));});
  await p.waitForTimeout(100);assert.equal(await dock.getAttribute("data-keyboard"),"false");
  await p.evaluate(()=>{window.__qaHeight=innerHeight-280;visualViewport.dispatchEvent(new Event("resize"));});
@@ -111,7 +118,7 @@ try {
  await p.waitForFunction(()=>getComputedStyle(document.querySelector(".dock")).visibility==="hidden");
  await p.evaluate(()=>{document.activeElement.blur();delete visualViewport.height;visualViewport.dispatchEvent(new Event("resize"));});
  await p.waitForFunction(()=>document.querySelector(".dock").dataset.keyboard==="false");await p.waitForFunction(()=>getComputedStyle(document.querySelector(".dock")).visibility==="visible");
- console.log("comment keyboard and toolbar-sized reduction PASS (simulated)");
+ console.log(process.env.WEBKIT==="1"?"login keyboard and toolbar-sized reduction PASS (simulated)":"comment keyboard and toolbar-sized reduction PASS (simulated)");
  for(const path of ["/haberler","/gecmis","/profil","/bildirimler","/talepler","/yardim"]){
   assert.equal((await p.goto(base+path,{waitUntil:"domcontentloaded"})).status(),200);
   await dock.waitFor();assert.equal(await dock.count(),1);assert.equal(await dock.locator('a[href="/yonetim"]').count(),0);

@@ -137,6 +137,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
   },[s.progress,validChapters]);
   const item = page==="haberler" ? news.find(x=>x.id===id) : bookMap.get(id);
   const chapters = chapterMap.get(id) || [];
+  const panels=s.externalReaders?.find(r=>r.name==="Toontaku")?.links;
   const genres = useMemo(()=>[...new Set([...split(cfg.genres),...books.flatMap(i=>split(i.data.genres))])],[cfg.genres,books]);
   const history = useMemo(()=>[...new Set(s.progress.map(p=>p.id))].flatMap(i=>{const book=bookMap.get(i);return book?[book]:[]}),[s.progress,bookMap]);
   const progress = (x:Item)=>progressMap.get(x.id);
@@ -512,9 +513,10 @@ export default function Site({ initial, page, id, admin, children }: Props) {
                 </div>
                 <div className={detailStyles.genres}>{split(item.data.genres).map(g => <span className="chip" key={g}>{g}</span>)}</div>
                 <dl className={detailStyles.facts}>
-                  {[[ "Yazar",item.data.writer],["Çizer",item.data.artist],["Yayın yılı",item.data.year || item.data.start],["Çeviri",item.data.translation],["Ekip",item.data.team],["Bölüm",String(chapters.length)]].filter(([,v])=>v).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+                  {[[ "Yazar",item.data.writer],["Çizer",item.data.artist],["Yayın yılı",item.data.year || item.data.start],["Çeviri",item.data.translation],["Ekip",item.data.team],["Bölüm",String(chapters.length||panels?.length||0)]].filter(([,v])=>v).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
                 </dl>
                 <div className={detailStyles.actions}>
+                  {!chapters.length && panels?.length ? <Link className="btn" href={"/paneller/"+id+"/"+panels[0].label}><BookOpen/> İlk bölümü oku</Link>:null}
                   {!!chapters.length && <Link className="btn" href={start(item)}><BookOpen /> {progress(item) ? "Kaldığın yerden devam et" : "İlk bölümü oku"}</Link>}
                   {!!chapters.length && progress(item) && <Link className="btn ghost" href={read(id,[...chapters].sort((a,b)=>chapterOrder(a)-chapterOrder(b))[0].id)}>İlk bölüm</Link>}
                   {chapters.length > 1 && <Link className="btn ghost" href={read(id,[...chapters].sort((a,b)=>chapterOrder(b)-chapterOrder(a))[0].id)}>Son bölüm</Link>}
@@ -525,7 +527,7 @@ export default function Site({ initial, page, id, admin, children }: Props) {
               </div>
             </div>
             {(item.data.description || item.data.synopsis) && <section className={detailStyles.about}><h2>Seri hakkında</h2><p>{item.data.description || item.data.synopsis}</p></section>}
-            <section className={detailStyles.chapters}>
+            {(!!chapters.length || !panels?.length) && <section className={detailStyles.chapters}>
               <div className="head"><h2>Bölümler ({chapters.length})</h2><button onClick={()=>sort(!newest)} aria-label="Bölüm sırasını değiştir">{newest ? "Yeniden eskiye ↓" : "Eskiden yeniye ↑"}</button></div>
               <div className={"filters " + detailStyles.filters}>
                 <input type="search" aria-label="Bölüm ara" placeholder="Bölüm ara" value={term} onChange={(e)=>search(e.target.value)}/>
@@ -533,8 +535,8 @@ export default function Site({ initial, page, id, admin, children }: Props) {
               </div>
               {chapters.filter(c=>(!volume || c.volume === volume) && fold((c.variant||c.num)+" "+c.title).includes(fold(term))).sort((a,b)=>newest?chapterOrder(b)-chapterOrder(a):chapterOrder(a)-chapterOrder(b)).map(c=><Link className={"entry "+detailStyles.chapter} key={c.id} href={read(id,c.id)}><BookOpen size={19}/><span><strong>Bölüm {c.variant||c.num}</strong>{c.title && <small>{c.title}</small>}</span>{s.progress.some(p=>p.chapter===c.id) && <Check aria-label="Okuma kaydı"/>}<ChevronRight /></Link>)}
               {!chapters.filter(c=>(!volume || c.volume === volume) && fold((c.variant||c.num)+" "+c.title).includes(fold(term))).length && <p className="empty">{chapters.length ? "Aramana uygun bölüm bulunamadı." : s.externalReaders?.length?"Manga Moe’da yerel bölüm yok. Aşağıdan kaynağında okuyabilirsin.":"Henüz yayımlanmış bölüm yok."}</p>}
-            </section>
-            {s.externalReaders?.map(r=><ExternalReader key={r.name} {...r}/>)}
+            </section>}
+            {s.externalReaders?.map(r=><ExternalReader book={id} key={r.name} {...r}/>)}
             {s.online&&<ReviewsWhenVisible book={item.id} user={me}/>}
             {row("Benzer Mangalar",similar([item]))}
           </div>
@@ -958,18 +960,19 @@ function Hero({
   );
 }
 
-function ExternalReader({name,links}:{name:string;links:{label:string,url:string}[]}){
+function ExternalReader({book,name,links}:{book:string;name:string;links:{label:string,url:string}[]}){
  const [query,setQuery]=useState("")
  const [limit,more]=useState(20)
+ const direct=name==="Toontaku"
  const rows=links.filter(l=>l.label.includes(query.trim())).reverse()
  return <section className={detailStyles.chapters}>
- <div className="head"><h2>{name} · {links.length} harici bölüm</h2></div>
- <p>Bağlantılar {name} sitesinde yeni sekmede açılır.</p>
+ <div className="head"><h2>{name} · {links.length} {direct?"bölüm":"harici bölüm"}</h2></div>
+ {direct?<p>Görseller Toontaku üzerinden yüklenir.</p>:<p>Bağlantılar {name} sitesinde yeni sekmede açılır.</p>}
  <div className={"filters "+detailStyles.filters}>
  <a className="btn" href={links[0].url} target="_blank" rel="noopener noreferrer">Kaynağında oku <ArrowUpRight size={16}/></a>
  <input type="search" aria-label="Harici bölüm ara" placeholder="Bölüm numarası" value={query} onChange={e=>{setQuery(e.target.value);more(20)}}/>
  </div>
- {rows.slice(0,limit).map(l=><a key={l.url} href={l.url} className={"entry "+detailStyles.chapter} target="_blank" rel="noopener noreferrer"><BookOpen size={19}/><span>Bölüm {l.label}</span><ArrowUpRight size={18}/></a>)}
+ {rows.slice(0,limit).map(l=>direct?<Link key={l.url} href={"/paneller/"+book+"/"+l.label} className={"entry "+detailStyles.chapter}><BookOpen size={19}/><span>Bölüm {l.label}</span><ChevronRight size={18}/></Link>:<a key={l.url} href={l.url} className={"entry "+detailStyles.chapter} target="_blank" rel="noopener noreferrer"><BookOpen size={19}/><span>Bölüm {l.label}</span><ArrowUpRight size={18}/></a>)}
  {!rows.length&&<p>Bu numarayla eşleşen bölüm yok.</p>}
  {rows.length>limit&&<button className="chip" onClick={()=>more(limit+40)}>Daha fazla göster</button>}
  </section>

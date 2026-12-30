@@ -139,3 +139,13 @@ test("External reader keeps original source, series and printed label", () => {
     ["https://trmanga.com/webtoon/test/3"],
   );
 });
+
+import { pageList } from "../lib/content-engine/panels.ts";
+test("Reader uses only complete public chapter lists in publisher order",()=>{
+ const root="https://cdn.toontaku.com/manga/abc/chapter/def/";
+ const urls=[root+"05.png", root+"10.jpg"];
+ const doc=JSON.stringify({chapterNumber:1,isAccessDenied:false,isLocked:false,accessDecision:{canRead:true,isPurchased:false,accessType:"allowed"},readerContent:{readerContentKind:"images",imageUrls:urls,totalPages:2}});
+ assert.deepEqual(pageList(doc,"1"),urls);
+ assert.throws(()=>pageList(doc,"2"));
+ for(const bad of [doc.replace("allowed","preview"),doc.replace("false","true"),doc.replace("10.jpg","05.png"),doc.replace("cdn.","outside."),doc.replace("Pages\":2","Pages\":3"),doc.replace("def/10","other/10")])assert.throws(()=>pageList(bad,"1"));
+});

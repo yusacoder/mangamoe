@@ -1,4 +1,5 @@
 "use client";
+import { brandLogo } from "@/lib/branding";
 import {StaffBadge} from "./StaffBadge";
 import Inbox from "./Inbox"
 import Leaderboard from "./Leaderboard";
@@ -148,7 +149,7 @@ export default function Account({
     return (
       <section className={styles.shell} aria-labelledby="moe-auth-title">
         <div className={styles.brand}>
-          <img src="/moe-logo.svg" alt="Manga Moe" width="112" height="44" />
+          <img src={brandLogo} alt="Manga Moe" width="112" height="44" />
           <p>Manga, manhwa ve manhua dünyana hoş geldin.</p>
         </div>
         <div className={styles.card}>

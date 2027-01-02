@@ -1944,7 +1944,7 @@ main.home > .hero {
 .newsImage {
   aspect-ratio:16/9;
   overflow:hidden;
-  background:#131019 url(/moe-logo.svg) center / 38% auto no-repeat;
+  background:#131019 url(/moe-logo.svg?v=violet-2) center / 38% auto no-repeat;
 }
 .newsImage img {display:block;width:100%;height:100%;object-fit:cover}
 .newsInfo {

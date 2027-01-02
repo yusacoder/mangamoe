@@ -34,7 +34,7 @@ export default function GlobalProviders({initial,children}:{initial:ShellSnapsho
   },[sync]);
   useLayoutEffect(()=>sync(initial),[initial,sync]);
   useEffect(()=>{
-    if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+    if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js", {updateViaCache:"none"}).catch(()=>{});
     const reset=()=>window.location.reload();
     window.addEventListener("moe:account-changed",reset);
     return()=>window.removeEventListener("moe:account-changed",reset);

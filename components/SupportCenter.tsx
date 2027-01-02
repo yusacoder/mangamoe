@@ -1,4 +1,5 @@
 "use client";
+import { brandLogo } from "@/lib/branding";
 import { useState,useEffect,useRef } from "react";
 import Link from "next/link";
 import { ArrowLeft,ArrowUpRight,BookOpen,BookOpenCheck,ChevronRight,CircleHelp,ContactRound,Heart,House,Info,Link2,Mail,MessageSquare,ShieldCheck,Star,UserRound,Wrench,X } from "lucide-react";
@@ -22,7 +23,7 @@ export function SupportCenterView({config,availability,onClose,preview=false}:{c
  function choose(id:string){setCategoryId(id);setQuestionId("");}
  return <section className={styles.center} role={preview?undefined:"dialog"} aria-modal={preview?undefined:false} aria-label="MOE Destek">
   <header className={styles.header}>
-   <img className={styles.logo} src="/moe-logo.svg" alt="MOE" width={58} height={28}/>
+   <img className={styles.logo} src={brandLogo} alt="MOE" width={58} height={28}/>
    <div className={styles.title}><h2>MOE Destek</h2><span>Yardım Merkezi</span></div>
    {!preview&&<button ref={closeRef} aria-label="Kapat" onClick={onClose}><X size={21}/></button>}
   </header>

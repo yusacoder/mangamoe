@@ -58,7 +58,7 @@ export default function GlobalNavbar({config,snapshot,items,notify}:{config:Shel
         </div>
       </div>
     </header>
-    {overlay==="alerts"&&snapshot.member?<div className="veil inboxVeil" onClick={close}><div ref={dialog} role="dialog" aria-modal="true" className="inboxPanel" aria-label="Bildirimler" onClick={e=>e.stopPropagation()}><div className="head"><h2>Bildirimler</h2><button aria-label="Kapat" onClick={close}><X/></button></div><Inbox key={snapshot.member} member={snapshot.member} alerts={snapshot.alerts} mini/></div></div>:overlay&&<div className="veil" onClick={close}><div ref={dialog} role="dialog" aria-modal="true" aria-label={overlay==="menu"?"Menü":"Ara"} className={overlay==="menu"?"drawer":"finder"} onClick={e=>e.stopPropagation()}>
+    {overlay==="alerts"&&snapshot.member?<div className="veil inboxVeil" onClick={close}><div ref={dialog} role="dialog" aria-modal="true" className="inboxPanel" aria-label="Bildirimler" onClick={e=>e.stopPropagation()}><div className="head"><h2>Bildirimler</h2><button aria-label="Kapat" onClick={close}><X/></button></div><Inbox key={snapshot.member} member={snapshot.member} alerts={snapshot.alerts} mini/></div></div>:overlay&&<div className={overlay==="menu"?"veil menuVeil":"veil"} onClick={close}><div ref={dialog} role="dialog" aria-modal="true" aria-label={overlay==="menu"?"Menü":"Ara"} className={overlay==="menu"?"drawer":"finder"} onClick={e=>e.stopPropagation()}>
       <div className="head">{overlay==="menu"?logo:<h2>Ara</h2>}<button aria-label="Kapat" onClick={close}><X/></button></div>
       {overlay==="menu"?<>
         {links.map(link=><NavLink key={link.id} href={link.href} label={link.label} active={isActive(link.href)} onClick={close}/>)}

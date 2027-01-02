@@ -1851,6 +1851,25 @@ main.home > .hero {
   .global-navbar .bar nav {display:none;}
   .global-navbar .tools {gap:8px;}
   .global-navbar .tools .hamb,.global-navbar .tools .avatar {display:grid;}
+  /* Blur the page once, then use a 40% black glass surface for the drawer.
+     The overlay and drawer remain separate so text and icons stay sharp. */
+  .global-navbar + .menuVeil {
+    background: transparent;
+    -webkit-backdrop-filter: blur(20px) saturate(115%);
+    backdrop-filter: blur(20px) saturate(115%);
+  }
+  .menuVeil > .drawer {
+    background: rgb(0 0 0 / .4);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: rgb(255 255 255 / .12);
+    box-shadow: -8px 0 32px rgb(0 0 0 / .12);
+    text-shadow: 0 1px 5px rgb(0 0 0 / .85);
+  }
+  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+    .global-navbar + .menuVeil { background: rgb(0 0 0 / .24); }
+    .menuVeil > .drawer { background: rgb(9 9 11 / .86); }
+  }
   .global-footer {padding-bottom:calc(88px + env(safe-area-inset-bottom,0px));}
 }
 @media(max-width:680px){

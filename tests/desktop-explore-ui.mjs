@@ -32,7 +32,7 @@ const region=page=>page.locator('.global-navbar [aria-label="Keşfet bağlantıl
 const opened=async page=>{await trigger(page).click();await page.waitForFunction(()=>document.querySelector('.global-navbar [aria-label="Keşfet bağlantıları"]')?.getAttribute('data-open')==='true');await page.waitForFunction(()=>{const menu=document.querySelector('.global-navbar [aria-label="Keşfet bağlantıları"]'),box=menu?.getBoundingClientRect(),header=document.querySelector('.global-navbar')?.getBoundingClientRect();return !!box&&!!header&&box.top>=header.bottom+6&&Number(getComputedStyle(menu).opacity)>.99;});};
 const closed=async page=>{await page.waitForFunction(()=>document.querySelector('.global-navbar [aria-label="Keşfet bağlantıları"]')?.getAttribute('data-open')==='false');await page.waitForTimeout(310);assert.equal(await region(page).getAttribute('inert'),'');};
 const checkLinks=async(page,admin=false)=>{
- for(const path of extra)assert.equal(await region(page).locator(`a[href="${path}"]`).count(),1,`shortcut ${path}`);
+ for(const path of extra){const option=page.locator(`.global-navbar nav a[href="${path}"], .global-navbar [aria-label="Keşfet bağlantıları"] a[href="${path}"]`);assert.equal(await option.count(),1,`shortcut ${path}`);assert.ok(await option.isVisible(),`visible shortcut ${path}`);}
  assert.equal(await region(page).locator('a[href="/yonetim"]').count(),admin?1:0,'role-based management shortcut');
 };
 try{
@@ -46,6 +46,8 @@ try{
   assert.ok(await trigger(g).isVisible());assert.equal(await trigger(g).getAttribute('aria-expanded'),'false');
   assert.ok(await g.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await opened(g);await checkLinks(g);
+  if(width>=1440)assert.ok(await g.locator('.global-navbar nav a[href="/talepler"]').isVisible(),'main request link promoted');
+  if(width>=1920)for(const path of ['/talepler','/liderler','/magaza','/ekip','/basvuru'])assert.ok(await g.locator(`.global-navbar nav a[href="${path}"]`).isVisible(),`wide shortcut ${path}`);
   if(shots&&[941,1440].includes(width))await g.screenshot({path:`${shots}/desktop-explore-${width}.png`,animations:'disabled'});
   const geometry=await region(g).evaluate(panel=>{
    const nav=document.querySelector('.global-navbar'),primary=nav.querySelector('nav'),r=panel.getBoundingClientRect(),header=nav.getBoundingClientRect(),button=panel.previousElementSibling.getBoundingClientRect();
@@ -66,11 +68,10 @@ try{
  assert.equal(await g.evaluate(()=>document.activeElement.tagName),'A');
  await g.keyboard.press('Escape');await closed(g);
  await opened(g);await g.locator('main h1').first().click();await closed(g);
- await opened(g);await region(g).locator('a[href="/liderler"]').click();await g.waitForURL(base+'/liderler');await closed(g);
- assert.equal(await trigger(g).getAttribute('data-active'),'true');
- await opened(g);assert.equal(await region(g).locator('a[href="/liderler"]').getAttribute('aria-current'),'page');
+ await opened(g);await g.locator('.global-navbar nav a[href="/liderler"], .global-navbar [aria-label="Keşfet bağlantıları"] a[href="/liderler"]').click();await g.waitForURL(base+'/liderler');await closed(g);
+ await opened(g);assert.equal(await g.locator('.global-navbar nav a[href="/liderler"], .global-navbar [aria-label="Keşfet bağlantıları"] a[href="/liderler"]').getAttribute('aria-current'),'page');
  await g.setViewportSize({width:390,height:844});await closed(g);assert.equal(await trigger(g).isVisible(),false);assert.equal(await g.locator('.dock').locator('a').count(),5);
- await g.getByRole('button',{name:'Menü',exact:true}).click();await g.locator('.drawer').waitFor();assert.equal(await g.locator('.drawer a[href="/liderler"]').count(),1);await g.keyboard.press('Escape');
+ await g.getByRole('button',{name:'Menü',exact:true}).click();await g.locator('.drawer').waitFor();for(const path of ['/talepler','/magaza','/liderler','/ekip','/basvuru'])assert.equal(await g.locator(`.drawer a[href="${path}"]`).count(),1);await g.keyboard.press('Escape');
  await guest.close();
  for(const [id,admin] of [[userB,false],[userA,true]]){
   const {page,context}=await newPage(id);await opened(page);await checkLinks(page,admin);

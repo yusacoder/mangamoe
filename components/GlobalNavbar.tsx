@@ -7,10 +7,9 @@ import { usePathname,useRouter } from "next/navigation";
 import { Search,Bell,Menu,X,UserRound,Shuffle } from "lucide-react";
 import { art,fold,routes } from "@/lib/model";
 import { artImage } from "@/lib/responsive-art";
-import { visibleShellLinks,type ShellConfig } from "@/lib/shell";
+import { visibleShellLinks,unconfiguredHamburgerPaths,type ShellConfig } from "@/lib/shell";
 import type { ShellSnapshot,ShellSearchItem } from "@/lib/shell-state";
 import { profileImageVariant } from "@/lib/profile-media";
-const additional=["talepler","magaza","liderler","ekip","basvuru"];
 function NavLink({href,label,active,onClick}:{href:string;label:string;active?:boolean;onClick?:()=>void}){
   return href.startsWith("/")?<Link prefetch={false} href={href} className={active?"active":""} aria-current={active?"page":undefined} onClick={onClick}>{label}</Link>:<a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick}>{label}</a>;
 }
@@ -63,7 +62,7 @@ export default function GlobalNavbar({config,snapshot,items,notify}:{config:Shel
       <div className="head">{overlay==="menu"?logo:<h2>Ara</h2>}<button aria-label="Kapat" onClick={close}><X/></button></div>
       {overlay==="menu"?<>
         {links.map(link=><NavLink key={link.id} href={link.href} label={link.label} active={isActive(link.href)} onClick={close}/>)}
-        {[...additional,...(snapshot.admin?["yonetim"]:[])].filter(path=>!links.some(x=>x.href==="/"+path)).map(path=><NavLink key={path} href={"/"+path} label={routes[path]} onClick={close}/>)}
+        {unconfiguredHamburgerPaths(config.navLinks,snapshot.admin).map(path=><NavLink key={path} href={"/"+path} label={routes[path]} active={isActive("/"+path)} onClick={close}/>)}
         {random}
       </>:<>
         <input autoFocus value={q} onChange={e=>query(e.target.value)} placeholder="Manga veya haber ara…" aria-label="Manga veya haber ara"/>

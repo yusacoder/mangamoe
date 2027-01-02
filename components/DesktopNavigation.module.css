@@ -1,13 +1,13 @@
 .desktopNavigation{
   flex:1 1 auto;display:flex;align-items:center;gap:clamp(9px,1.2vw,20px);min-width:0;height:100%;position:relative;
 }
-.desktopNavigation .primaryNav{overflow:hidden;gap:clamp(12px,1.35vw,24px);}
+:global(.global-navbar) .desktopNavigation nav.primaryNav{overflow:hidden;gap:clamp(11px,1.15vw,19px);}
 .primaryNav>a,.primaryNav>button{max-width:180px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;}
 .measure{position:absolute;left:0;top:0;display:flex;width:0;height:0;max-width:none;visibility:hidden;pointer-events:none;white-space:nowrap;overflow:hidden;clip-path:inset(50%);font-size:14px;font-weight:560;}
 .measure>span{display:inline-flex;flex:none;width:max-content;max-width:180px;align-items:center;gap:9px;overflow:hidden;}
 .measure svg{flex:none;}
 .explore{height:100%;position:relative;flex:none;display:flex;align-items:center;}
-.trigger{position:relative;display:flex;align-items:center;gap:7px;white-space:nowrap;border:1px solid transparent;border-radius:11px;padding:9px 11px;color:#eeeaf7;font-size:14px;font-weight:640;line-height:1.2;}
+.trigger{position:relative;display:flex;align-items:center;gap:7px;white-space:nowrap;border:1px solid transparent;border-radius:11px;padding:9px 11px;color:#eeeaf7;background:rgb(139 92 246 / .06);border-color:rgb(139 92 246 / .12);font-size:14px;font-weight:640;line-height:1.2;}
 .trigger:hover,.trigger[data-active="true"],.trigger[aria-expanded="true"]{color:var(--light);background:rgb(139 92 246 / .11);border-color:rgb(139 92 246 / .2);}
 .chevron{opacity:.7;transition:transform .24s cubic-bezier(.22,1,.36,1);}
 .trigger[aria-expanded="true"] .chevron{transform:rotate(180deg);}
@@ -36,3 +36,7 @@
 @media(max-width:1100px){.trigger{gap:5px;padding-inline:8px;}.trigger>svg:first-child{display:none;}}
 @media(max-width:940px){.desktopNavigation{display:none;}}
 @media(prefers-reduced-motion:reduce){.dropdown,.dropdown[data-open="true"],.chevron{transition:none;}}
+/* When all community destinations fit on the row, the menu remains compact. */
+.groups>section:only-child{grid-column:1/-1;}
+.groups>section:only-child ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+@media(max-width:1100px){.groups>section:only-child ul{grid-template-columns:repeat(2,minmax(0,1fr));}}

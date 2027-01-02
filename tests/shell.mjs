@@ -10,6 +10,7 @@ import {
   validShellLogo,
   validShellSocial,
   visibleShellLinks,
+  unconfiguredHamburgerPaths,
   visibleShellSocials,
 } from "../lib/shell.ts";
 test("Safe defaults and legacy branding stay compatible; audiences and support email are correct", () => {
@@ -210,4 +211,17 @@ test("Atomic shell write and unrelated JSON patches; only service role and actua
   } finally {
     await db.close();
   }
+});
+
+test("Hamburger and desktop shortcuts share the same configured visibility and admin gate", () => {
+  const defaults=unconfiguredHamburgerPaths(defaultShellConfig.navLinks,false);
+  assert.deepEqual(defaults,["talepler","magaza","liderler","ekip","basvuru"]);
+  assert.ok(unconfiguredHamburgerPaths(defaultShellConfig.navLinks,true).includes("yonetim"));
+  const custom=[...defaultShellConfig.navLinks,
+    {id:"hide",label:"Mağaza",href:"/magaza",enabled:false,audience:"all"},
+    {id:"team-only",label:"Ekibimiz",href:"/ekip",enabled:true,audience:"member"},
+    {id:"manage",label:"Panel",href:"/yonetim",enabled:false,audience:"admin"}];
+  assert.deepEqual(unconfiguredHamburgerPaths(custom,true),["talepler","liderler","basvuru"]);
+  assert.ok(!visibleShellLinks(custom,false,false).some(x=>x.href==="/ekip"));
+  assert.ok(!visibleShellLinks(custom,true,true).some(x=>x.href==="/yonetim"));
 });

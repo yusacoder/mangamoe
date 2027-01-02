@@ -41,6 +41,13 @@ const column = (
   title: string,
   links: ShellLink[],
 ): ShellColumn => ({ id, title, enabled: true, links });
+// The hamburger and desktop navigation share this fallback list. An explicit
+// configuration, including a disabled or audience-specific entry, takes precedence.
+export const hamburgerShortcutPaths = ["talepler", "magaza", "liderler", "ekip", "basvuru"] as const;
+export function unconfiguredHamburgerPaths(configured: readonly ShellLink[], admin: boolean): string[] {
+  const reserved = new Set(configured.map(link => link.href));
+  return [...hamburgerShortcutPaths, ...(admin ? ["yonetim"] : [])].filter(path => !reserved.has("/" + path));
+}
 const navDefaults = [
   link("home", "Ana Sayfa", "/"),
   link("catalog", "Mangalar", "/mangalar"),

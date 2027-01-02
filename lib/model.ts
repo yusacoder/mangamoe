@@ -1,3 +1,4 @@
+import { versionBrandAsset } from "./branding";
 export type Fields = Record<string, string>;
 export type Chapter = {
   id: string;
@@ -213,9 +214,9 @@ export function safeUrl(s?: string) {
   return s && /^https:\/\/[^\s]+$/i.test(s) ? s : undefined;
 }
 export function art(s?: string) {
-  return s?.startsWith("/") && !s.startsWith("//")
+  return versionBrandAsset(s?.startsWith("/") && !s.startsWith("//")
     ? s
-    : safeUrl(s) || "/moe-logo.svg";
+    : safeUrl(s) || "/moe-logo.svg");
 }
 export function canPublish(state: string, date: string) {
   return state === "Yayında"

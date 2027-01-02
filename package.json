@@ -12,7 +12,7 @@
     "test:panel-ui": "node tests/run-reading-discussion-ui.mjs panel",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 tests/staff.mjs tests/db.mjs tests/media.mjs tests/community.mjs tests/profile-media.mjs tests/hero.mjs tests/client-cache.mjs tests/mal-oauth.mjs tests/support.mjs tests/shell.mjs tests/global-migrations.mjs tests/content-engine.mjs tests/engine-db.mjs tests/reading-progress.mjs tests/panel-reading-progress.mjs tests/mobile-dock.mjs tests/usernames.mjs tests/public-profile-links.mjs tests/reader-social.mjs tests/page-discussions.mjs tests/team-roster.mjs",
+    "test": "node --test --test-concurrency=1 tests/staff.mjs tests/db.mjs tests/media.mjs tests/community.mjs tests/profile-media.mjs tests/hero.mjs tests/client-cache.mjs tests/mal-oauth.mjs tests/support.mjs tests/shell.mjs tests/global-migrations.mjs tests/content-engine.mjs tests/engine-db.mjs tests/reading-progress.mjs tests/panel-reading-progress.mjs tests/mobile-dock.mjs tests/usernames.mjs tests/public-profile-links.mjs tests/reader-social.mjs tests/page-discussions.mjs tests/team-roster.mjs tests/branding.mjs",
     "test:dock-ui": "node tests/mobile-dock-ui.mjs",
     "test:social-ui": "node tests/social-reading-ui.mjs"
   },

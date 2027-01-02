@@ -1,4 +1,5 @@
 "use client";
+import { brandLogo } from "@/lib/branding";
 import {unpack,formats,stages} from "@/lib/requests"
 import Article from "./Article"
 import { localDate } from "@/lib/model";
@@ -412,7 +413,7 @@ export default function Admin({
         className={navOpen ? "moe-admin-sidebar open" : "moe-admin-sidebar"}
       >
         <div className="moe-admin-brand">
-          <img src="/moe-logo.svg" alt="MOE" />
+          <img src={brandLogo} alt="MOE" />
           <span>YÖNETİM MERKEZİ</span>
         </div>
         <button

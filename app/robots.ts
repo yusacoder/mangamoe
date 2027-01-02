@@ -1,3 +1,4 @@
+import { SITE_ORIGIN } from "@/lib/seo";
 export default function robots() {
   return {
     rules: {
@@ -5,6 +6,6 @@ export default function robots() {
       allow: "/",
       disallow: ["/api/", "/yonetim", "/profil", "/oku/"],
     },
-    sitemap: "https://mangamoe.net/sitemap.xml",
+    sitemap: SITE_ORIGIN + "/sitemap.xml",
   };
 }

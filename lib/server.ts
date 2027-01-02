@@ -221,21 +221,35 @@ async function fetchChapters(book?: string) {
   if (book) query = query.eq("book", book);
   return check(await query) as State["chapters"];
 }
-const cachedChapters = publicCache(
+const cachedChapters = cache(publicCache(
   "chapters",
   ref || "",
   () => fetchChapters(),
   [publicTags.chapters],
   30,
-);
-const bookChapterCache = (book: string) =>
+));
+const bookChapterCache = cache((book: string) =>
   publicCache(
     "chapters:" + book,
     ref || "",
     () => fetchChapters(book),
     [publicTags.chapterBook(book)],
     30,
-  )();
+  )());
+// Public reader availability is metadata only; do not fetch reader images or bypass reader gates.
+const publicExternalReaders = cache(async (book:string):Promise<NonNullable<State["externalReaders"]>> => {
+  if(!active)return [];
+  const {data}=await db().from("moe_matches").select("external,links,moe_sources!inner(name,enabled,publish)").eq("book",book).eq("decision","yes").eq("moe_sources.enabled",true).eq("moe_sources.publish",false).not("links","is",null);
+  return (data||[]).map(m=>({name:(m.moe_sources as unknown as {name:string}).name,links:externalLinks(m.external,m.links)})).filter(x=>x.links.length);
+});
+export const publishedReaderAvailable = cache(async (book:string):Promise<boolean> => {
+  if(!active)return offlineState(env).chapters.some(c=>c.book===book);
+  const chapters=await cachedChapters();
+  if(chapters.some(c=>c.book===book))return true;
+  if(chapters.length>=1000&&(await bookChapterCache(book)).length>0)return true;
+  // Only count an existing in-site reader, not arbitrary links to other sites.
+  return (await publicExternalReaders(book)).some(r=>r.name==="Toontaku"&&r.links.length>0);
+});
 const cachedMetrics = publicCache(
   "metrics",
   ref || "",
@@ -431,8 +445,7 @@ export async function loadState(
     });
   }
   if(page==="manga"&&itemById.get(id)?.kind==="manga"){
-    const {data}=await d.from("moe_matches").select("external,links,moe_sources!inner(name,enabled,publish)").eq("book",id).eq("decision","yes").eq("moe_sources.enabled",true).eq("moe_sources.publish",false).not("links","is",null)
-    s.externalReaders=(data||[]).map(m=>({name:(m.moe_sources as unknown as {name:string}).name,links:externalLinks(m.external,m.links)})).filter(x=>x.links.length)
+    s.externalReaders=await publicExternalReaders(id);
   }
   if (page === "liderler") {
     const points = check(await d.from("ranking").select("*"));
